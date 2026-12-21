@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="Exploiter ses mesures de TP : incertitudes, graphique, ajustement et trame de compte rendu. Tout reste dans le navigateur.">
+<title>Assistant de TP</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151c24" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icons/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon180.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<a class="evitement" href="#contenu">Aller au contenu</a>
+
+<header class="barre">
+  <a class="barre-titre" href="#accueil">Assistant de TP</a>
+  <nav class="barre-modules" aria-label="Modules">
+    <a href="#accueil" data-module="tp">Mes TP</a>
+    <a href="#labo" data-module="labo">Labo</a>
+  </nav>
+  <span id="etat-enregistrement" class="barre-etat" role="status"></span>
+</header>
+
+<main id="contenu" tabindex="-1">
+  <noscript><p class="message message-erreur">Ce site a besoin de JavaScript pour calculer.</p></noscript>
+  <div id="alerte" class="message" role="alert" hidden></div>
+
+  <!-- ACCUEIL -->
+  <section id="accueil" class="ecran" aria-labelledby="accueil-titre">
+    <h1 id="accueil-titre">Mes TP</h1>
+    <p>De tes mesures à la trame du compte rendu : incertitudes, graphique, ajustement et points suspects.</p>
+    <div class="actions">
+      <button type="button" class="bouton bouton-principal" id="nouveau-tp">Nouveau TP</button>
+      <button type="button" class="bouton" id="essayer-exemple">Essayer avec un exemple fictif</button>
+      <label class="bouton">Ouvrir une sauvegarde
+        <input type="file" id="importer-json" class="fichier-cache" accept=".json,application/json"></label>
+    </div>
+    <p id="accueil-vide" class="vide" hidden>Aucun TP pour l'instant. Commence par l'exemple fictif pour voir le résultat en un geste.</p>
+    <ul id="liste-tp" class="liste"></ul>
+    <p class="aide">Tes mesures et tes photos restent dans ce navigateur, rien n'est envoyé. Safari peut effacer les données d'un site que tu n'ouvres plus : garde une sauvegarde des TP importants. Les photos n'y sont pas incluses.</p>
+  </section>
+
+  <!-- ASSISTANT -->
+  <div id="tp" class="ecran" hidden>
+    <div class="tp-entete">
+      <h1 id="tp-titre-affiche" class="visuellement-cache">TP</h1>
+      <label class="champ champ-titre">Titre du TP
+        <input type="text" id="tp-titre" autocomplete="off"></label>
+      <label class="champ">Date
+        <input type="date" id="tp-date"></label>
+      <button type="button" class="bouton" id="exporter-json" aria-describedby="aide-sauvegarde">Sauvegarder dans un fichier</button>
+      <p id="aide-sauvegarde" class="aide">Sans les photos, qui restent dans ce navigateur.</p>
+    </div>
+    <p id="tp-fictif" class="message message-attention" hidden>Exemple fictif : ces mesures sont inventées pour la démonstration.</p>
+
+    <nav class="etapes" aria-label="Étapes du TP">
+      <ol>
+        <li><a href="#mesures" data-etape="mesures">Mesures</a></li>
+        <li><a href="#incertitudes" data-etape="incertitudes">Incertitudes</a></li>
+        <li><a href="#graphique" data-etape="graphique">Graphique</a></li>
+        <li><a href="#rapport" data-etape="rapport">Compte rendu</a></li>
+      </ol>
+    </nav>
+
+    <!-- 1. Mesures -->
+    <section id="etape-mesures" class="etape" aria-labelledby="mesures-titre">
+      <h2 id="mesures-titre" tabindex="-1">Mesures</h2>
+      <div class="actions">
+        <button type="button" class="bouton" id="ouvrir-collage">Coller un tableau</button>
+        <label class="bouton">Ouvrir un fichier CSV
+          <input type="file" id="importer-csv" class="fichier-cache" accept=".csv,.tsv,.txt,text/csv,text/plain"></label>
+        <label class="bouton">Ajouter une photo
+          <input type="file" id="ajouter-photo" class="fichier-cache" accept="image/*"></label>
+      </div>
+
+      <div id="zone-collage" class="carte" hidden>
+        <h3>Coller un tableau</h3>
+        <label class="champ">Colle ici des cellules d'Excel, de Numbers ou du texte copié depuis une photo
+          <textarea id="texte-colle" rows="6" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="f (Hz)&#9;Us (V)&#10;100&#9;4,98"></textarea></label>
+        <div class="actions">
+          <button type="button" class="bouton bouton-principal" id="lire-collage">Lire le tableau</button>
+          <button type="button" class="bouton" id="fermer-collage">Annuler</button>
+        </div>
+      </div>
+
+      <div id="apercu-import" class="carte" hidden>
+        <h3 tabindex="-1">Vérifie avant d'importer</h3>
+        <p id="apercu-resume"></p>
+        <ul id="apercu-avertissements" class="message message-attention" hidden></ul>
+        <div class="tableau" tabindex="0" role="region" aria-label="Aperçu des mesures lues"><table id="apercu-tableau"></table></div>
+        <div class="actions">
+          <button type="button" class="bouton bouton-principal" id="import-remplacer">Remplacer le tableau</button>
+          <button type="button" class="bouton" id="import-ajouter">Ajouter à la suite</button>
+          <button type="button" class="bouton" id="import-annuler">Annuler</button>
+        </div>
+      </div>
+
+      <div class="mesures-corps">
+        <div id="photos" class="photos" hidden></div>
+        <div class="carte">
+          <p class="aide">Touche le nom d'une colonne pour changer son unité ou la calculer avec une formule.</p>
+          <div class="tableau" tabindex="0" role="region" aria-label="Tableau de mesures"><table id="tableau-mesures"></table></div>
+          <div class="actions">
+            <button type="button" class="bouton" id="changer-signe" aria-label="Changer le signe de la case">+/−</button>
+            <button type="button" class="bouton" id="inserer-exposant" aria-label="Insérer une puissance de dix dans la case">×10ⁿ</button>
+            <button type="button" class="bouton" id="ajouter-ligne">Ajouter une ligne</button>
+            <button type="button" class="bouton" id="ajouter-colonne">Ajouter une colonne</button>
+          </div>
+          <ul id="erreurs-tableau" class="message message-erreur" hidden></ul>
+        </div>
+      </div>
+      <p class="suite"><a class="bouton bouton-principal" href="#incertitudes">Continuer : incertitudes</a></p>
+    </section>
+
+    <!-- 2. Incertitudes -->
+    <section id="etape-incertitudes" class="etape" aria-labelledby="incertitudes-titre" hidden>
+      <h2 id="incertitudes-titre" tabindex="-1">Incertitudes</h2>
+      <p>Pour chaque colonne mesurée, indique d'où vient l'incertitude. Les colonnes calculées en héritent automatiquement.</p>
+      <div id="liste-incertitudes"></div>
+      <details class="carte">
+        <summary>Comment choisir ?</summary>
+        <dl id="aide-incertitudes"></dl>
+      </details>
+      <p class="suite"><a class="bouton bouton-principal" href="#graphique">Continuer : graphique</a></p>
+    </section>
+
+    <!-- 3. Graphique -->
+    <section id="etape-graphique" class="etape" aria-labelledby="graphique-titre" hidden>
+      <h2 id="graphique-titre" tabindex="-1">Graphique</h2>
+      <div class="carte reglages-graphique">
+        <label class="champ">En abscisse (x) <select id="choix-x"></select></label>
+        <label class="champ">En ordonnée (y) <select id="choix-y"></select></label>
+        <label class="champ">Modèle à ajuster <select id="choix-modele"></select></label>
+        <label class="case"><input type="checkbox" id="log-x"> Échelle log en x</label>
+        <label class="case"><input type="checkbox" id="log-y"> Échelle log en y</label>
+      </div>
+      <p id="graphique-vide" class="vide" hidden></p>
+      <div id="graphique-corps">
+        <figure class="carte">
+          <svg id="svg-graphique" role="img" aria-labelledby="graphique-legende"></svg>
+          <figcaption id="graphique-legende"></figcaption>
+          <div class="actions"><button type="button" class="bouton" id="graphique-png">Enregistrer l'image</button></div>
+        </figure>
+        <section class="carte" aria-labelledby="ajustement-titre">
+          <h3 id="ajustement-titre">Ajustement</h3>
+          <div id="resultat-ajustement"></div>
+        </section>
+        <section class="carte" id="bloc-suspects" aria-labelledby="suspects-titre">
+          <h3 id="suspects-titre">Points à vérifier</h3>
+          <p class="aide">Un point signalé n'est pas forcément faux. Relis ta mesure, puis décide.</p>
+          <ul id="liste-suspects" class="liste"></ul>
+          <label class="champ">Exclure un autre point <select id="choix-exclusion"></select></label>
+          <h4 id="exclus-titre">Points exclus</h4>
+          <ul id="liste-exclus" class="liste"></ul>
+        </section>
+        <details class="carte" id="bloc-residus">
+          <summary>Résidus</summary>
+          <p class="aide">Écart entre chaque mesure et la courbe. S'ils dessinent une forme régulière, le modèle convient peut-être mal.</p>
+          <svg id="svg-residus" role="img" aria-label="Graphique des résidus"></svg>
+        </details>
+        <section class="carte" id="bloc-theorie" aria-labelledby="theorie-titre">
+          <h3 id="theorie-titre">Comparer à une valeur théorique</h3>
+          <p class="aide">Saisis la valeur que tu as calculée ou celle de ton énoncé.</p>
+          <div id="liste-theorie"></div>
+        </section>
+      </div>
+      <p><a class="bouton" href="#labo">Comparer à une simulation dans le Labo</a></p>
+      <p class="suite"><a class="bouton bouton-principal" href="#rapport">Continuer : compte rendu</a></p>
+    </section>
+
+    <!-- 4. Compte rendu -->
+    <section id="etape-rapport" class="etape" aria-labelledby="rapport-titre" hidden>
+      <h2 id="rapport-titre" tabindex="-1">Compte rendu</h2>
+      <p>Les mesures, le graphique et les résultats sont repris automatiquement. L'analyse et la conclusion sont à toi : ce que tu laisses vide s'affiche « à compléter ».</p>
+      <div class="rapport-corps">
+        <div class="carte" id="champs-rapport"></div>
+        <div>
+          <div class="actions">
+            <button type="button" class="bouton bouton-principal" id="imprimer">Imprimer ou enregistrer en PDF</button>
+            <button type="button" class="bouton" id="exporter-word">Exporter pour Word</button>
+            <button type="button" class="bouton" id="exporter-markdown">Exporter en Markdown</button>
+          </div>
+          <article id="apercu-rapport" class="rapport" aria-label="Aperçu du compte rendu"></article>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- LABO -->
+  <section id="labo" class="ecran" aria-labelledby="labo-titre" hidden>
+    <h1 id="labo-titre">Labo</h1>
+    <p>Construis un montage, simule-le, puis compare la courbe à tes mesures.</p>
+    <div class="carte labo-choix">
+      <label class="champ">Montage prêt à charger <select id="labo-modele"></select></label>
+      <label class="champ">Mes montages <select id="labo-montages"></select></label>
+      <label class="champ">Nom du montage <input type="text" id="labo-nom" autocomplete="off"></label>
+      <button type="button" class="bouton" id="labo-exporter">Sauvegarder dans un fichier</button>
+      <button type="button" class="bouton bouton-danger" id="labo-supprimer-montage">Supprimer ce montage</button>
+    </div>
+
+    <div class="labo-corps">
+      <div class="palette" role="toolbar" aria-label="Composants et outils">
+        <div id="labo-outils" class="palette-outils"></div>
+        <div id="labo-composants" class="palette-composants"></div>
+      </div>
+      <div class="carte labo-schema">
+        <p id="labo-consigne" class="aide" role="status"></p>
+        <svg id="svg-schema" tabindex="0" role="application" aria-label="Schéma du montage. Flèches pour déplacer l'élément choisi, R pour tourner, Suppr pour effacer."></svg>
+      </div>
+      <div class="reglages carte" id="labo-reglages"></div>
+    </div>
+
+    <section class="carte" aria-labelledby="analyse-titre">
+      <h2 id="analyse-titre">Simulation</h2>
+      <div id="labo-analyse" class="labo-analyse"></div>
+      <button type="button" class="bouton bouton-principal" id="labo-simuler">Simuler</button>
+      <div id="labo-messages"></div>
+      <div id="labo-resultats" hidden>
+        <div id="labo-repos"></div>
+        <figure id="labo-figure-1"><figcaption></figcaption><svg id="svg-labo-1" role="img"></svg></figure>
+        <figure id="labo-figure-2"><figcaption></figcaption><svg id="svg-labo-2" role="img"></svg></figure>
+      </div>
+    </section>
+
+    <section class="carte" aria-labelledby="superposer-titre">
+      <h2 id="superposer-titre">Comparer à mes mesures</h2>
+      <div id="labo-mesures"></div>
+      <div id="labo-ecarts"></div>
+    </section>
+
+    <details class="carte">
+      <summary>Limites de la simulation</summary>
+      <ul id="labo-limites"></ul>
+    </details>
+  </section>
+</main>
+
+<!-- Réglages d'une colonne -->
+<dialog id="dialogue-colonne" aria-labelledby="colonne-titre">
+  <form method="dialog" id="form-colonne" novalidate>
+    <h2 id="colonne-titre">Colonne</h2>
+    <label class="champ">Nom <input type="text" id="colonne-nom" autocomplete="off" placeholder="Tension de sortie"></label>
+    <label class="champ">Symbole, utilisé dans les formules
+      <input type="text" id="colonne-symbole" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Us"></label>
+    <label class="champ">Unité <input type="text" id="colonne-unite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="V"></label>
+    <label class="case"><input type="checkbox" id="colonne-calculee"> Calculer cette colonne avec une formule</label>
+    <div id="colonne-bloc-formule" hidden>
+      <label class="champ">Formule
+        <input type="text" id="colonne-formule" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="20*log10(Us/Ue)" aria-describedby="colonne-aide"></label>
+      <p id="colonne-aide" class="aide"></p>
+    </div>
+    <p id="colonne-erreur" class="message message-erreur" role="alert" hidden></p>
+    <div class="actions">
+      <button type="submit" class="bouton bouton-principal" value="valider">Valider</button>
+      <button type="button" class="bouton" id="colonne-annuler">Annuler</button>
+      <button type="button" class="bouton bouton-danger" id="colonne-supprimer">Supprimer la colonne</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Exclusion d'un point -->
+<dialog id="dialogue-exclusion" aria-labelledby="exclusion-titre">
+  <form method="dialog" id="form-exclusion" novalidate>
+    <h2 id="exclusion-titre">Exclure ce point</h2>
+    <p>Il restera visible sur le graphique et dans le compte rendu, avec ta raison.</p>
+    <label class="champ">Pourquoi l'exclure ?
+      <input type="text" id="exclusion-raison" autocomplete="off" placeholder="Calibre changé pendant la mesure"></label>
+    <p id="exclusion-erreur" class="message message-erreur" role="alert" hidden></p>
+    <div class="actions">
+      <button type="submit" class="bouton bouton-principal">Exclure le point</button>
+      <button type="button" class="bouton" id="exclusion-annuler">Annuler</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Confirmation -->
+<dialog id="dialogue-confirmation" aria-labelledby="confirmation-texte">
+  <form method="dialog">
+    <p id="confirmation-texte"></p>
+    <div class="actions">
+      <button type="submit" class="bouton bouton-danger" value="oui" id="confirmation-oui"></button>
+      <button type="submit" class="bouton" value="non">Annuler</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

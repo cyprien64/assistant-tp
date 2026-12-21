@@ -1,0 +1,50 @@
+name: Publication
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  publication:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.mise-en-ligne.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Seuls les fichiers du site sont publiés. La version du mode hors ligne change dès qu'un de ces fichiers change.
+      - name: Préparer le site
+        run: |
+          mkdir _site
+          cp -r index.html sw.js app.webmanifest css js icons _site/
+          if [ -d lib ]; then cp -r lib _site/; fi
+          version=$(cd _site && find . -type f | sort | xargs sha1sum | sha1sum | cut -c1-10)
+          sed -i "s/assistant-tp-dev/assistant-tp-$version/" _site/sw.js
+          grep -q "assistant-tp-$version" _site/sw.js
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: mise-en-ligne
+        uses: actions/deploy-pages@v5

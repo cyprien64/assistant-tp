@@ -1,0 +1,30 @@
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Syntaxe des scripts
+        run: for f in js/*.js sw.js; do node --check "$f"; done
+
+      - name: Calculs, import, simulation et fichiers du site
+        run: npm test
+
+      - name: Parcours dans Chrome et Safari (WebKit)
+        run: |
+          npm i --silent --ignore-scripts --no-save --no-package-lock playwright@1.65.1
+          npx playwright install --with-deps chromium webkit > /dev/null
+          node tests/navigateur.mjs chromium webkit
