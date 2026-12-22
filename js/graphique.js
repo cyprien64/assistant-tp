@@ -104,10 +104,15 @@ function taille(svg, remplir, hauteur) {
   return { W: r.width > 0 ? Math.round(Math.min(720, Math.max(300, r.width))) : 640, H: hauteur };
 }
 
-function cadre(svg, hauteur, xs, ys, { titreX, titreY, uniteX = null, uniteY = null, logX, logY, legende, remplir = false, vignette = false, zoneX = null, zoneY = null, margeY = 0.07 }, redessiner) {
+function cadre(svg, hauteur, xs, ys, { titreX, titreY, uniteX = null, uniteY = null, logX, logY, legende, remplir = false, vignette = false, zoneX = null, zoneY = null, pasX = null, pasY = null, margeY = 0.07 }, redessiner) {
   const { W, H } = vignette ? { W: 240, H: 150 } : taille(svg, remplir, hauteur);
   const ex = zoneX ? echelle(zoneX, logX, W < 450 ? 4 : 7, 0) : echelle(xs, logX, W < 450 ? 4 : 7);
   const ey = zoneY ? echelle(zoneY, logY, H < 260 ? 4 : 6, 0) : echelle(ys, logY, H < 260 ? 4 : 6, margeY);
+  for (const [e, pas, log] of [[ex, pasX, logX], [ey, pasY, logY]]) {      // graduations imposées : une par division d'oscilloscope
+    if (!(pas > 0) || log || (e.max - e.min) / pas > 50) continue;
+    e.majeures = [];
+    for (let k = Math.ceil(e.min / pas - 1e-6); k <= Math.floor(e.max / pas + 1e-6); k++) e.majeures.push(Number((k * pas).toPrecision(12)));
+  }
   if (vignette) {
     const g = 8, d = W - 8, h = 8, b = H - 8;
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -357,7 +362,7 @@ function etendue({ points = [], exclus = [], logX, logY, zoneX, ...reste }) {
 const avecLegende = (o) => { const n = seriesDe(o).length; return !o.vignette && (n > 1 || (n > 0 && (o.points ?? []).length + (o.exclus ?? []).length > 0)); };
 
 /**
- * En plus du contrat de départ : uniteX, uniteY (voir habiller), zoneX, zoneY ([min, max] visibles), remplir (occupe toute la place donnée), vignette (sans texte ni geste),
+ * En plus du contrat de départ : uniteX, uniteY (voir habiller), zoneX, zoneY ([min, max] visibles), pasX, pasY (écart entre graduations), remplir (occupe toute la place donnée), vignette (sans texte ni geste),
  * curseurs: [{ id, x, nom }] et surCurseur(id, x), surZone({ zoneX, zoneY } | null) pour zoomer et déplacer, surPoint(i) quand un point est touché.
  */
 export function dessiner(svg, options) {
@@ -381,7 +386,7 @@ export function actualiser(svg, options) {
   const avant = etats.get(svg);
   if (!avant || avant.options.vignette || options.vignette) return dessiner(svg, options);
   const o = { ...options, lignes: null, curseurs: (options.curseurs ?? []).map((k) => ({ ...k })) }, { c } = avant, { xs, ys } = etendue(o);
-  const pareil = ["logX", "logY", "remplir"].every((k) => Boolean(o[k]) === Boolean(avant.options[k])) && ["titreX", "titreY", "uniteX", "uniteY"].every((k) => o[k] === avant.options[k])
+  const pareil = ["logX", "logY", "remplir"].every((k) => Boolean(o[k]) === Boolean(avant.options[k])) && ["titreX", "titreY", "uniteX", "uniteY", "pasX", "pasY"].every((k) => o[k] === avant.options[k])
     && ["zoneX", "zoneY"].every((k) => String(o[k] ?? "") === String(avant.options[k] ?? "")) && avecLegende(o) === avecLegende(avant.options)
     && seriesDe(o).map((s) => s.nom + s.voie).join() === seriesDe(avant.options).map((s) => s.nom + s.voie).join();
   const tient = (ech, valeurs, zone) => {

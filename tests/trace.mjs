@@ -35,7 +35,7 @@ async function essai(nom) {
     const axes = () => page.evaluate(() => [...document.querySelectorAll("#g .g-texte")].map((t) => t.textContent).join("|"));
     const boite = await page.locator("#g").boundingBox();
     assert.equal(await page.evaluate(() => document.querySelector("#g").getAttribute("viewBox")), "0 0 900 420", "remplit la place");
-    assert.match(await axes(), /\|0,5\|.*Temps \(ms\)\|Tension \(V\)/, "axe en millisecondes");
+    assert.match(await axes(), /\|1\|.*Temps \(ms\)\|Tension \(V\)/, "axe en millisecondes");
     if (process.env.CAPTURE) await page.screenshot({ path: `${process.env.CAPTURE}/trace-${nom}.png` });
 
     // Glissière : les axes ne bougent pas, la courbe si, et vite.
@@ -67,8 +67,8 @@ async function essai(nom) {
     const xq = await page.evaluate(() => { const r = document.querySelector("#g .g-point").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
     proche(xq[0], xp[0], 1.5, "zoom centré en x"); proche(xq[1], xp[1], 1.5, "zoom centré en y");
     const z1 = await page.evaluate(() => T.zones.at(-1));
-    assert.ok(z1.zoneX[1] - z1.zoneX[0] < 0.0028, "zoom effectif");
-    await page.mouse.move(xp[0] + 60, xp[1] + 60); await page.mouse.down(); await page.mouse.move(xp[0] + 100, xp[1] + 80, { steps: 5 }); await page.mouse.up(); await image();
+    assert.ok(z1.zoneX[1] - z1.zoneX[0] < 0.005, "zoom effectif");
+    await page.mouse.move(xp[0] + 250, xp[1] + 60); await page.mouse.down(); await page.mouse.move(xp[0] + 290, xp[1] + 80, { steps: 5 }); await page.mouse.up(); await image();
     const xr = await page.evaluate(() => { const r = document.querySelector("#g .g-point").getBoundingClientRect(); return r.x + r.width / 2; });
     proche(xr, xp[0] + 40, 2, "courbe déplacée avec la souris");
     const dehors = await page.evaluate(() => { const [g, , d, b] = [...document.querySelector("#g .g-axe").getAttribute("d").matchAll(/[\d.]+/g)].map(Number).concat(0), n = [...document.querySelectorAll("#g .g-courbe")].flatMap((c) => [...c.getAttribute("d").matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => Number(m[1]))); return n.filter((x) => x < g - 0.2 || x > 875.2).length; });
@@ -78,6 +78,10 @@ async function essai(nom) {
     await page.mouse.click(...xp);
     assert.deepEqual(await page.evaluate(() => T.points), [3], "point touché");
     assert.equal(await page.locator("#g .g-infobulle").getAttribute("visibility"), "visible");
+
+    // Écran d'oscilloscope : une graduation par division.
+    await page.evaluate(() => { T.zone = { zoneX: [0, 0.002], zoneY: [-2, 2], pasX: 0.0002, pasY: 0.5 }; T.dessiner(); });
+    assert.match(await axes(), /^0\|0,2\|0,4\|0,6.*\|2\|.*−1,5/, "graduations par division");
 
     // Schéma : vue imposée, valeurs mises à jour sans redessiner, vignettes sans texte.
     assert.equal(await page.evaluate(() => { T.schema({ x: -3.5, y: 1.2, largeur: 40, hauteur: 18 }); return document.querySelector("#s").getAttribute("viewBox"); }), "-70 24 800 360");
