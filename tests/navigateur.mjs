@@ -34,7 +34,7 @@ async function parcours(nom, ecran) {
     assert.match((await telecharger("exporter-markdown")).toString(), /Ligne 6 : essai/);
     assert.equal(JSON.parse(await telecharger("exporter-json")).exclus.length, 1);
 
-    await page.click('a[data-module="tp"]');
+    await page.click('a[data-rubrique="tp"]:visible');
     await page.waitForSelector("#liste-tp li");
     await page.reload();
     await page.waitForSelector("#liste-tp li");

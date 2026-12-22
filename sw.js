@@ -2,8 +2,8 @@
 // VERSION est remplacée à la publication par l'empreinte des fichiers (.github/workflows/pages.yml).
 const VERSION = "assistant-tp-dev";
 const FICHIERS = [
-  "./", "index.html", "css/style.css", "app.webmanifest",
-  "js/app.js", "js/labo.js", "js/outils-ui.js", "js/textes.js",
+  "./", "index.html", "css/structure.css", "css/style.css", "app.webmanifest",
+  "js/theme.js", "js/coquille.js", "js/app.js", "js/labo.js", "js/outils-ui.js", "js/textes.js",
   "js/calcul.js", "js/formule.js", "js/import.js", "js/stockage.js", "js/graphique.js", "js/rapport.js", "js/exemple.js", "js/circuit.js", "js/schema.js",
   "icons/icone.svg", "icons/composants.svg", "icons/icon180.png", "icons/icon192.png", "icons/icon512.png", "icons/icon512-maskable.png",
 ];

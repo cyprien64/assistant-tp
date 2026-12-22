@@ -44,11 +44,10 @@ let minuterieAlerte;
 export function alerter(texte, genre = "erreur") {
   const a = $("alerte");
   clearTimeout(minuterieAlerte);
-  a.className = "message" + (genre === "info" ? "" : ` message-${genre}`);
+  a.className = "notification message" + (genre === "info" ? "" : ` message-${genre}`);
   a.textContent = texte;
   a.hidden = !texte;
   if (texte) {
-    a.scrollIntoView({ block: "nearest" });
     if (genre === "info") minuterieAlerte = setTimeout(() => { a.hidden = true; }, 6000);
   }
 }

@@ -10,6 +10,7 @@ import { T, INCERTITUDES, CHAMPS_RAPPORT } from "./textes.js";
 import { $, el, lireNombre, ecrireNombre, choisirDans, alerter, confirmer, telecharger, nomFichier, nouvelId, retarder, enFile } from "./outils-ui.js";
 
 const ETAPES = ["mesures", "incertitudes", "graphique", "rapport"];
+const ECRANS = ["accueil", "mes-tp", "tp", "labo", "outils", "aide"];
 const CLE_DERNIER = "assistant-tp:dernier";
 
 let tp = null;
@@ -101,28 +102,24 @@ async function naviguer() {
     const id = dernier();
     const lu = id ? await stockage.charger(id).catch(() => null) : null;
     if (appel !== navigation) return;
-    if (!lu) { location.hash = "accueil"; return; }
+    if (!lu) { location.hash = "mes-tp"; return; }
     tp = lu;
     await montrerTp();
     if (appel !== navigation) return;
   }
-  $("accueil").hidden = estEtape || page === "labo";
-  $("tp").hidden = !estEtape;
-  $("labo").hidden = page !== "labo";
-  for (const a of document.querySelectorAll("[data-module]")) {
-    marquer(a, (a.dataset.module === "labo") === (page === "labo"), "page");
-  }
+  const ecran = estEtape ? "tp" : ECRANS.includes(page) ? page : "accueil";
+  for (const e of ECRANS) $(e).hidden = e !== ecran;
+  const rubrique = ecran === "mes-tp" ? "tp" : ecran;
+  for (const a of document.querySelectorAll("[data-rubrique]")) marquer(a, a.dataset.rubrique === rubrique, "page");
   if (estEtape) {
     for (const e of ETAPES) $(`etape-${e}`).hidden = e !== page;
     for (const a of document.querySelectorAll("[data-etape]")) marquer(a, a.dataset.etape === page, "step");
     ({ mesures: afficherMesures, incertitudes: afficherIncertitudes, graphique: afficherGraphique, rapport: afficherRapport })[page]();
     scrollTo(0, 0);
     $(`${page}-titre`).focus({ preventScroll: true });
-  } else if (page === "labo") {
-    await ouvrirLabo();
-    scrollTo(0, 0);
   } else {
-    await afficherAccueil();
+    if (ecran === "labo") await ouvrirLabo();
+    else if (ecran === "mes-tp") await afficherListe();
     scrollTo(0, 0);
   }
 }
@@ -144,9 +141,9 @@ async function ouvrirLabo() {
   }
 }
 
-// ---------- Accueil ----------
+// ---------- Liste des TP ----------
 
-async function afficherAccueil() {
+async function afficherListe() {
   let liste = [];
   try {
     liste = (await stockage.lister()).filter((x) => x.genre !== "montage");
@@ -210,7 +207,7 @@ async function supprimerTp(x) {
   if (!await confirmer(T.supprimerTp(x.titre || T.sansTitre), T.supprimer)) return;
   await stockage.supprimer(x.id);
   if (tp?.id === x.id) { tp = null; aEnregistrer = false; }
-  await afficherAccueil();
+  await afficherListe();
   $("nouveau-tp").focus();
 }
 
@@ -228,7 +225,7 @@ async function montrerTp() {
   await afficherPhotos();
 }
 
-$("nouveau-tp").onclick = async () => { await commencer(tpVide()); location.hash = "mesures"; };
+for (const b of document.querySelectorAll('[data-action="nouveau-tp"]')) b.onclick = async () => { await commencer(tpVide()); location.hash = "mesures"; };
 $("essayer-exemple").onclick = async () => {
   await commencer({ ...structuredClone(EXEMPLE), id: nouvelId("tp"), genre: "tp", fictif: true });
   location.hash = "graphique";
