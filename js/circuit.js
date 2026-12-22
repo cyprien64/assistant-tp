@@ -1,6 +1,8 @@
 // Simulation de circuits par analyse nodale modifiée. Fonctions pures, unités SI.
 // Temporel : méthode TR-BDF2 (ordre 2, stable), depuis le démarrage (condensateurs déchargés, bobines sans courant) ou en régime établi.
 
+import { calibreAuto, calibreVoisin } from "./instruments.js";
+
 const VT = 0.025852;          // tension thermique à 300 K
 const GMIN = 1e-12;           // fuite minuscule vers la masse, évite les nœuds sans chemin continu
 const GAIN_AOP = 1e6;         // gain de l'AOP « idéal »
@@ -629,16 +631,20 @@ const positifs = (montage, type, cle) => (montage.composants ?? []).filter((c) =
 const frequences = (montage) => (montage.composants ?? []).filter((c) => c.type === "sourceTension" && c.params?.forme !== "continue").map((c) => c.params?.frequence).filter((f) => f > 0 && fini(f));
 
 /**
- * Durée, pas et régime adaptés au montage. Avec une source variable : trois périodes de la plus lente, en régime établi
+ * Durée, pas et régime adaptés au montage. La durée vaut dix divisions d'un calibre 1-2-5.
+ * Avec une source variable : au moins trois périodes de la plus lente, en régime établi
  * (moins si une autre source est bien plus rapide : il faut assez de points pour elle). Sinon : cinq constantes de temps, depuis le démarrage.
  */
 export function reglageTemps(montage, duree = null) {
   const f = frequences(montage), R = positifs(montage, "resistance", "R"), C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L");
   const constantes = [...R.flatMap((r) => C.map((c) => r * c)), ...R.flatMap((r) => L.map((l) => l / r))];
-  const d = duree > 0 ? duree : f.length ? Math.min(3 / Math.min(...f), POINTS_MAX * 0.04 / Math.max(...f)) : constantes.length ? 5 * Math.max(...constantes) : 0.001;
+  const plafond = f.length ? POINTS_MAX * 0.04 / Math.max(...f) : Infinity;
+  let calibre = duree > 0 ? duree / 10 : calibreAuto(f.length ? 3 / Math.min(...f) : constantes.length ? 5 * Math.max(...constantes) : 0.001, 10);
+  while (!(duree > 0) && 10 * calibre > plafond) calibre = calibreVoisin(calibre, -1);
+  const d = duree > 0 ? duree : Number((10 * calibre).toPrecision(12));
   const propre = L.length && C.length ? 2 * Math.PI * Math.sqrt(Math.min(...L) * Math.min(...C)) : Infinity;
   const pas = Math.min(d / 1200, f.length ? 0.02 / Math.max(...f) : Infinity, Math.max(propre / 20, d / 5000));
-  return { duree: d, pas: d / Math.min(POINTS_MAX, 12 * Math.ceil(d / pas / 12 - 1e-9)), regime: f.length ? "etabli" : "demarrage" };
+  return { duree: d, pas: d / Math.min(POINTS_MAX, 12 * Math.ceil(d / pas / 12 - 1e-9)), regime: f.length ? "etabli" : "demarrage", calibre };
 }
 
 /** Fréquences de balayage : au moins une décade et demie de chaque côté des fréquences caractéristiques possibles du montage. */

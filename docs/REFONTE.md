@@ -100,7 +100,7 @@ Rubrique et onglet ouverts : `aria-current` ou `aria-selected`, jamais une class
 multimetre(montage) -> { ok, erreurs, avertissements, noeuds: [{ id, masse, x, y, tension }], composants: [{ id, type, tension, courant, puissance, convention }] }
 //   au repos, sans sonde. convention "recepteur" : courant de la borne 1 vers la 2 ; "generateur" (sources, AOP) : courant fourni
 analyser(montage, { repos: true, temporelle: {…}, frequentielle: {…} }) -> { repos, temporelle, frequentielle }
-reglageTemps(montage, duree?) -> { duree, pas, regime: "etabli" | "demarrage" } ; reglageBode(montage) -> { fMin, fMax, pointsParDecade }
+reglageTemps(montage, duree?) -> { duree, pas, regime: "etabli" | "demarrage", calibre } ; reglageBode(montage) -> { fMin, fMax, pointsParDecade }
 voieDe(montage, sondeId) -> 1 | 2 | 3 | null      // sonde.voie, facultatif et enregistré ; sinon la première libre
 serieE(valeur, "E12" | "E24", sens -1 | 0 | 1) -> valeur normalisée
 //   regime, dans une analyse temporelle : "etabli" (oscilloscope) ou "demarrage" (charge d'un condensateur). simuler() rend etabli: true | false
