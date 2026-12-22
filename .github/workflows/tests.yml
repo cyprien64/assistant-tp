@@ -29,3 +29,4 @@ jobs:
           npx playwright install --with-deps chromium webkit > /dev/null
           node tests/navigateur.mjs chromium webkit
           node tests/tactile.mjs
+          node tests/trace.mjs chromium webkit

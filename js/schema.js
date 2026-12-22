@@ -1,5 +1,5 @@
 // Dessin du schéma. Symboles identiques à icons/composants.svg ; aucune couleur ici, tout vient de css/style.css.
-import { bornesDe, ecrireValeur, surFil } from "./circuit.js";
+import { bornesDe, ecrireValeur, surFil, voieDe } from "./circuit.js";
 
 /** Unités SVG par pas de grille. */
 export const PAS = 20;
@@ -50,16 +50,56 @@ export function cadrer(montage) {
   return { x, y, largeur: haut(xs, 22) - x, hauteur: haut(ys, 14) - y };
 }
 
-/** options : { selection: id ou liste d'id, erreurs: liste d'id à signaler }. Fixe le viewBox en unités SVG (grille × PAS). */
-export function dessinerSchema(svg, montage, { selection = null, erreurs = [] } = {}) {
+/** Cadre serré sur le contenu, étiquettes comprises, élargi pour remplir une zone de proportions ratio = largeur / hauteur. */
+export function ajusterVue(montage, ratio = 1.6, marge = 1) {
+  const xs = [], ys = [];
+  const boite = (x1, y1, x2, y2) => { xs.push(x1, x2); ys.push(y1, y2); };
+  for (const c of montage.composants ?? []) {
+    bornesDe(c).forEach((b) => boite(b.x, b.y, b.x, b.y));
+    if (c.type === "masse") boite(c.x - 1, c.y, c.x + 1, c.y + 1.5);
+    else if (c.type === "aop") boite(c.x - 2, c.y - 2, c.x + 2, c.y + 2);
+    else if (c.rotation % 180) boite(c.x - 1, c.y - 1, c.x + 5, c.y + 1);
+    else boite(c.x - 1.5, c.y - 2, c.x + 1.5, c.y + 2);
+  }
+  for (const f of montage.fils ?? []) boite(f.x1, f.y1, f.x2, f.y2);
+  for (const s of montage.sondes ?? []) boite(s.x - 1, s.y - 1.4, s.x + 1, s.y + 0.4);
+  if (!xs.length) boite(2, 2, 22, 14);
+  const x = Math.min(...xs) - marge, y = Math.min(...ys) - marge, l = Math.max(...xs) + marge - x, h = Math.max(...ys) + marge - y;
+  const largeur = Math.max(l, h * ratio), hauteur = largeur / ratio;
+  return { x: x - (largeur - l) / 2, y: y - (hauteur - h) / 2, largeur, hauteur };
+}
+/** facteur > 1 : grossir. Le point (x, y) de la grille reste au même endroit de l'écran. */
+export function zoomerVue(vue, facteur, x = vue.x + vue.largeur / 2, y = vue.y + vue.hauteur / 2) {
+  const largeur = Math.min(200, Math.max(6, vue.largeur / facteur)), k = largeur / vue.largeur;
+  return { x: x - (x - vue.x) * k, y: y - (y - vue.y) * k, largeur, hauteur: vue.hauteur * k };
+}
+export const deplacerVue = (vue, dx, dy) => ({ ...vue, x: vue.x + dx, y: vue.y + dy });
+
+const courantDe = (mesures, id) => { const m = mesures?.ok ? mesures.composants.find((k) => k.id === id) : null; return m ? ecrireValeur(Math.abs(m.courant) < 1e-11 ? 0 : m.courant, "A") : ""; };
+const tensionDe = (noeud) => ecrireValeur(Math.abs(noeud.tension) < 1e-8 ? 0 : noeud.tension, "V");
+
+/** Met à jour les valeurs écrites sans redessiner : à utiliser pendant une glissière. */
+export function actualiserValeurs(svg, montage, { mesures = null } = {}) {
+  const composants = new Map((montage.composants ?? []).map((c) => [c.id, c]));
+  for (const t of svg.querySelectorAll("[data-valeur]")) { const c = composants.get(t.dataset.valeur); if (c) t.textContent = valeurDe(c); }
+  for (const t of svg.querySelectorAll("[data-courant]")) t.textContent = courantDe(mesures, t.dataset.courant);
+  for (const t of svg.querySelectorAll("[data-tension]")) { const n = mesures?.ok ? mesures.noeuds.find((k) => String(k.id) === t.dataset.tension) : null; t.textContent = n ? tensionDe(n) : ""; }
+}
+
+/**
+ * options : selection (id ou liste d'id), erreurs (liste d'id à signaler), vue { x, y, largeur, hauteur } en pas de grille,
+ * mesures (résultat de multimetre(), écrit sur le schéma), vignette (ni grille ni texte, cadre serré). Rend la vue utilisée.
+ */
+export function dessinerSchema(svg, montage, { selection = null, erreurs = [], vue = null, vignette = false, mesures = null } = {}) {
   const choisis = new Set([selection].flat().filter(Boolean)), fautifs = new Set(erreurs);
   const classe = (base, id) => `${base}${choisis.has(id) ? " s-selection" : ""}${fautifs.has(id) ? " s-erreur" : ""}`;
   const { composants = [], fils = [], sondes = [] } = montage;
-  const v = cadrer(montage);
+  const v = vue ?? (vignette ? ajusterVue(montage) : cadrer(montage));
   svg.setAttribute("viewBox", `${v.x * PAS} ${v.y * PAS} ${v.largeur * PAS} ${v.hauteur * PAS}`);
 
   let points = "";
-  for (let y = v.y; y <= v.y + v.hauteur; y++) for (let x = v.x; x <= v.x + v.largeur; x++) points += `M${x * PAS} ${y * PAS}h.01`;
+  const saut = v.largeur * v.hauteur > 6000 ? 5 : 1, premier = (a) => Math.ceil(a / saut) * saut;      // vue très large : un point sur cinq
+  if (!vignette) for (let y = premier(v.y); y <= v.y + v.hauteur; y += saut) for (let x = premier(v.x); x <= v.x + v.largeur; x += saut) points += `M${x * PAS} ${y * PAS}h.01`;
   const grille = creer("path", { class: "s-grille", d: points, "stroke-linecap": "round", style: "stroke-width:2.5" });
 
   const liens = creer("g");
@@ -70,11 +110,16 @@ export function dessinerSchema(svg, montage, { selection = null, erreurs = [] } 
     const symbole = c.type === "sourceTension" ? SYMBOLES[c.params?.forme] ?? SYMBOLES.sinus : SYMBOLES[c.type];
     const X = c.x * PAS, Y = c.y * PAS;
     pieces.append(creer("g", { class: classe("s-composant", c.id), "data-id": c.id, transform: `translate(${X} ${Y}) rotate(${c.rotation || 0})` }, creer("path", { d: symbole })));
-    if (c.type === "masse") continue;
+    if (c.type === "masse" || vignette) continue;
     const valeur = valeurDe(c), debout = c.rotation === 90 || c.rotation === 270;
-    if (c.type === "aop") textes.append(texte(c.id, X + 10, Y - 26, "s-valeur"));
-    else if (debout) { textes.append(texte(c.id, X + 24, Y - 4, "s-valeur")); if (valeur) textes.append(texte(valeur, X + 24, Y + 16, "s-valeur")); }
-    else { textes.append(texte(c.id, X, Y - (c.type.startsWith("source") ? 24 : 20), "s-valeur", "middle")); if (valeur) textes.append(texte(valeur, X, Y + 32, "s-valeur", "middle")); }
+    const ecrire = (contenu, x, y, ancre, donnee) => { const t = texte(contenu, x, y, donnee === "data-courant" ? "s-mesure" : "s-valeur", ancre); if (donnee) t.setAttribute(donnee, c.id); textes.append(t); };
+    if (c.type === "aop") { ecrire(c.id, X + 10, Y - 26); if (mesures) ecrire(courantDe(mesures, c.id), X + 10, Y + 38, "start", "data-courant"); }
+    else {
+      const [x, ancre] = debout ? [X + 24, "start"] : [X, "middle"];
+      ecrire(c.id, x, debout ? Y - 4 : Y - (c.type.startsWith("source") ? 24 : 20), ancre);
+      if (valeur) ecrire(valeur, x, debout ? Y + 13 : Y + 32, ancre, "data-valeur");
+      if (mesures) ecrire(courantDe(mesures, c.id), x, (debout ? Y + 13 : Y + 32) + (valeur ? 17 : 0), ancre, "data-courant");
+    }
     if (c.type === "sourceTension") {
       const b = bornesDe(c)[0], sx = Math.sign(b.x - c.x), sy = Math.sign(b.y - c.y);
       textes.append(texte("+", X + sx * 28 - (debout ? 11 : 0), Y + sy * 28 + (debout ? 5 : -6), "s-valeur", "middle"));
@@ -93,9 +138,12 @@ export function dessinerSchema(svg, montage, { selection = null, erreurs = [] } 
   }
 
   const reperes = creer("g");
-  sondes.forEach((s, k) => reperes.append(creer("g", { class: `${classe("s-sonde", s.id)} g-serie-${Math.min(k, 2) + 1}`, "data-id": s.id, transform: `translate(${s.x * PAS} ${s.y * PAS})` },
-    creer("circle", { r: 7 }), texte(s.nom || s.id, 0, -13, "", "middle"))));
+  if (mesures?.ok && !vignette) for (const n of mesures.noeuds) if (!n.masse) { const t = texte(tensionDe(n), n.x * PAS + 7, n.y * PAS + 17, "s-mesure"); t.setAttribute("data-tension", n.id); textes.append(t); }
+  const voie = (s) => { const v = voieDe(montage, s.id); return v ? ` g-serie-${v} voie-${v}` : ""; };
+  sondes.forEach((s) => reperes.append(creer("g", { class: `${classe("s-sonde", s.id)}${voie(s)}`, "data-id": s.id, transform: `translate(${s.x * PAS} ${s.y * PAS})` },
+    creer("circle", { r: 7 }), vignette ? null : texte(s.nom || s.id, 0, -13, "", "middle"))));
   svg.replaceChildren(grille, liens, noeuds, pieces, textes, reperes);
+  return v;
 }
 
 /** Élément sous un point en coordonnées de grille décimales : sonde, composant, puis « fil:n ». */
