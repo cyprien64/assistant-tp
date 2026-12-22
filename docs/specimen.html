@@ -33,6 +33,7 @@
   .grille-elements { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   .grille-elements .panneau { padding: 16px; gap: 12px; }
   .icones { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; } .icones div { display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--encre-2); text-align: center; overflow-wrap: anywhere; } .icones svg { width: 26px; height: 26px; color: var(--encre); } .icones .large svg { width: 58px; height: 36px; }
+  .instrument svg[viewBox='0 0 400 240'] path { vector-effect: non-scaling-stroke; }
   .feuille-poignee { width: 100%; height: 26px; flex: none; }
   @media (min-width: 900px) { .barre-bas, .feuille-poignee { display: none; } }
   @media (max-width: 899px) {
@@ -45,7 +46,6 @@
     .page { padding: calc(20px + var(--haut)) 16px 100px; } .page h1 { font-size: 30px; }
     .tuiles { grid-template-columns: 1fr 1fr; } .tuile-principale { grid-column: 1 / -1; min-height: 124px; }
     .reprendre { grid-template-columns: 1fr; } .reprendre > div { padding: 18px 20px 20px; } .reprendre > svg { order: -1; height: 190px !important; }
-    .galerie { grid-template-columns: 1fr 1fr; }
   }
 </style>
 </head>
@@ -74,7 +74,7 @@ const chiffre = (nom, valeur, unite, voie = "") => `<div class="chiffre ${voie}"
 
 if (vue === "labo") {
   const { titre, montage } = copie("rc-passe-bas");
-  montage.analyse = { type: "temporelle", duree: 0.003, pas: 0.000005 };
+  montage.analyse = { type: "temporelle", duree: 0.002, pas: 0.000005 };
   const palette = [["resistance", "Résistance"], ["condensateur", "Condens."], ["bobine", "Bobine"], ["sourceTension-sinus", "Tension"], ["sourceCourant", "Courant"], ["diode", "Diode"], ["aop", "AOP"], ["masse", "Masse"], ["potentiometre", "Potentio."], ["interrupteur", "Inter."], ["zener", "Zener"], ["del", "DEL"], ["npn", "NPN"], ["pnp", "PNP"]];
   scene.innerHTML = `<section class="plan"><svg class="plan-dessin"></svg>
     <header class="panneau p-titre"><div class="panneau-tete"><h1>${titre}</h1>${icone("outil-annuler", "Annuler").replace("interface", "composants")}${icone("outil-retablir", "Rétablir", "disabled").replace("interface", "composants")}${icone("plus-options", "Autres actions")}</div></header>
@@ -85,12 +85,12 @@ if (vue === "labo") {
     <div class="panneau flottant zoom">${icone("plus", "Zoomer")}${icone("moins", "Dézoomer")}${icone("recentrer", "Recentrer")}</div>
     <section class="panneau feuille p-instruments" data-hauteur="mi"><button type="button" class="feuille-poignee" aria-label="Changer la hauteur du panneau"></button>
       <div class="onglets" role="tablist">${[["oscilloscope", "Oscillo"], ["bode", "Bode"], ["multimetre", "Multimètre"], ["mesures", "Mesures"]].map(([id, nom], k) => `<button type="button" role="tab" class="onglet" aria-selected="${!k}">${ic(id)}${nom}</button>`).join("")}</div>
-      <div class="panneau-corps"><div class="instrument"><svg viewBox="0 0 400 240" role="img" aria-label="Oscilloscope"></svg><div class="instrument-reglages"><span class="voie-1">500 mV</span><span class="voie-2">500 mV</span><span>300 µs/div</span></div></div>
+      <div class="panneau-corps"><div class="instrument"><svg viewBox="0 0 400 240" preserveAspectRatio="none" role="img" aria-label="Oscilloscope"></svg><div class="instrument-reglages"><span class="voie-1">500 mV</span><span class="voie-2">500 mV</span><span>200 µs/div</span></div></div>
       <div class="chiffres"></div><div class="commandes" style="margin-top:14px"></div></div></section></section>`;
   const plan = scene.querySelector(".plan"), svg = plan.querySelector(".plan-dessin"), ecran = scene.querySelector(".instrument svg");
   const R = montage.composants.find((c) => c.id === "R1"), C = montage.composants.find((c) => c.id === "C1"), V = montage.composants.find((c) => c.id === "V1");
   const reglages = { R: [() => R.params.R, (v) => { R.params.R = v; }, "Ω", 2, 4, "Résistance R1"], C: [() => C.params.C, (v) => { C.params.C = v; }, "F", -8, -6, "Condensateur C1"], f: [() => V.params.frequence, (v) => { V.params.frequence = v; }, "Hz", 2, 4, "Fréquence V1"] };
-  scene.querySelector(".commandes").innerHTML = ["R", "C", "f"].map((p) => `<label class="glissiere">${reglages[p][5]}<output class="chiffre" data-de="${p}"></output><input type="range" data-param="${p}" min="${reglages[p][3]}" max="${reglages[p][4]}" step="0.01"></label>`).join("");
+  scene.querySelector(".commandes").innerHTML = ["C", "f"].map((p) => `<label class="glissiere">${reglages[p][5]}<output class="chiffre" data-de="${p}"></output><input type="range" data-param="${p}" min="${reglages[p][3]}" max="${reglages[p][4]}" step="0.01"></label>`).join("");
 
   function placer() {
     const tel = innerWidth < 900, W = innerWidth, H = innerHeight, v = cadrer(montage);
@@ -102,7 +102,7 @@ if (vue === "labo") {
   }
   function tracer() {
     dessinerSchema(svg, montage, { selection: "R1" }); placer();
-    const r = simuler(montage), X = (t) => (t / 0.003) * 400, Y = (u) => 120 - u * 60;
+    const r = simuler(montage), X = (t) => (t / 0.002) * 400, Y = (u) => 120 - u * 60;
     let h = "";
     for (let x = 0; x <= 400; x += 40) h += `<path class="g-grille" d="M${x} 0V240"/>`;
     for (let y = 0; y <= 240; y += 30) h += `<path class="g-grille" d="M0 ${y}H400"/>`;
@@ -111,7 +111,7 @@ if (vue === "labo") {
     ecran.innerHTML = h;
     const fin = (s) => s.valeurs.slice(-Math.min(s.valeurs.length, Math.ceil(1 / V.params.frequence / 5e-6)));
     const cc = r.series.map((s) => Math.max(...fin(s)) - Math.min(...fin(s))), fc = 1 / (2 * Math.PI * R.params.R * C.params.C);
-    scene.querySelector(".chiffres").innerHTML = chiffre("Ue crête à crête", nombre(cc[0]), "V", "voie-1") + chiffre("Us crête à crête", nombre(cc[1]), "V", "voie-2") + chiffre("Coupure fc", nombre(fc >= 1000 ? fc / 1000 : fc), fc >= 1000 ? "kHz" : "Hz") + chiffre("Gain", nombre(20 * Math.log10(cc[1] / cc[0])), "dB");
+    scene.querySelector(".chiffres").innerHTML = chiffre("Ue c. à c.", nombre(cc[0]), "V", "voie-1") + chiffre("Us c. à c.", nombre(cc[1]), "V", "voie-2") + chiffre("Coupure fc", nombre(fc >= 1000 ? fc / 1000 : fc), fc >= 1000 ? "kHz" : "Hz") + chiffre("Gain", nombre(20 * Math.log10(cc[1] / cc[0])), "dB");
     for (const [p, [lire, , unite, min, max]] of Object.entries(reglages)) {
       scene.querySelectorAll(`[data-de="${p}"]`).forEach((o) => { o.textContent = ecrireValeur(Number(lire().toPrecision(3)), unite); });
       scene.querySelectorAll(`[data-param="${p}"]`).forEach((i) => { i.value = Math.log10(lire()); i.style.setProperty("--p", ((Math.log10(lire()) - min) / (max - min)) * 100); });
