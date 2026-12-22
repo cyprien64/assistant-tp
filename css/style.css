@@ -13,7 +13,7 @@
   --action: #ffb703; --action-survol: #ffc633; --action-texte: #1a1200; --action-doux: #3a2f10; --lien: #ffc940;
   --erreur: #ff8f84; --erreur-fond: #3b1a1a; --attention: #ffc940; --attention-fond: #33280c; --info-fond: #14304a; --succes: #6fd08c;
   --voie-1: #2f9bf5; --voie-2: #e0559b; --voie-3: #78af2b;          /* une couleur par voie : sonde, courbe et valeur */
-  --mesure: #ffffff; --suspect: #ff9a76; --exclu: #8ba0b2; --grille: #1c2f3f; --axe: #5d7488;
+  --mesure: #ffffff; --suspect: #ff9a76; --suspect-fond: #3a2118; --exclu: #8ba0b2; --grille: #1c2f3f; --axe: #5d7488;
   --composant: #f2f8fd; --fil: #a9cbe6; --papier: #07111a;
   --ombre: 0 2px 6px rgb(0 0 0 / .28), 0 12px 32px rgb(0 0 0 / .34); --ombre-carte: none;
 }
@@ -26,7 +26,7 @@
   --action: #ffb703; --action-survol: #ffc633; --action-texte: #1a1200; --action-doux: #fff0c7; --lien: #855300;
   --erreur: #b3261e; --erreur-fond: #fbe6e4; --attention: #855300; --attention-fond: #fff3d6; --info-fond: #dfecf6; --succes: #1b7a3d;
   --voie-1: #1565c8; --voie-2: #cc2f78; --voie-3: #6b8f00;
-  --mesure: #0f1f2c; --suspect: #b84a1f; --exclu: #64788a; --grille: #dde7ee; --axe: #75899a;
+  --mesure: #0f1f2c; --suspect: #b84a1f; --suspect-fond: #fbe9e1; --exclu: #64788a; --grille: #dde7ee; --axe: #75899a;
   --composant: #0f1f2c; --fil: #2a5f88; --papier: #ffffff;
   --ombre: 0 1px 3px rgb(15 50 80 / .14), 0 10px 28px rgb(15 50 80 / .16); --ombre-carte: 0 1px 2px rgb(15 50 80 / .08);
 }
@@ -157,10 +157,10 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tableau td input:focus { outline: 3px solid var(--lien); outline-offset: -3px; }
 .tableau td output { display: block; min-width: 104px; padding: 8px 12px; color: var(--encre-2); white-space: nowrap; }
 /* tableaux en lecture seule (aperçu d'import, point de repos, écarts) */
-:not(.rapport) > .tableau table:not(#tableau-mesures) :is(th, td) { min-width: 72px; padding: 9px 12px; white-space: nowrap; }
-:not(.rapport) > .tableau table:not(#tableau-mesures) thead th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
-.ligne-suspecte > * { background: var(--attention-fond); }
-.tableau .ligne-suspecte > th { background: var(--attention-fond); color: var(--attention); box-shadow: inset 4px 0 0 var(--attention); }
+:not(.rapport) > .tableau table:not(#tableau-mesures, .tableur > table) :is(th, td) { min-width: 72px; padding: 9px 12px; white-space: nowrap; }
+:not(.rapport) > .tableau table:not(#tableau-mesures, .tableur > table) thead th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+.ligne-suspecte > * { background: var(--suspect-fond); }
+.tableau .ligne-suspecte > th { background: var(--suspect-fond); color: var(--suspect); box-shadow: inset 4px 0 0 var(--suspect); }
 .ligne-exclue input, .ligne-exclue output { color: var(--encre-2); text-decoration: line-through; }
 .tableau .ligne-exclue > th { box-shadow: inset 4px 0 0 var(--exclu); text-decoration: line-through; }
 .photos { display: grid; gap: 12px; margin-bottom: 16px; }
@@ -211,6 +211,8 @@ div.g-infobulle { position: absolute; z-index: 5; padding: 8px 10px; border-radi
 .rapport .tableau th, .rapport .tableau td, .rapport .tableau tbody tr:last-child > *, .rapport .tableau tr > :last-child { padding: 5px 10px; border: 1px solid var(--trait-fort); }
 .rapport .tableau td, .rapport .tableau tbody th { white-space: nowrap; }
 .rapport .tableau tbody th { position: static; width: auto; }
+.rapport p { max-width: none; }
+.rapport .tableau :is(tbody th, thead th:first-child) { text-align: left; }
 .rapport .vide { padding: 10px 14px; border-radius: 4px; font-style: italic; }
 .rapport svg { display: block; width: 100%; height: auto; margin: 12px 0; }
 
@@ -238,8 +240,10 @@ div.g-infobulle { position: absolute; z-index: 5; padding: 8px 10px; border-radi
 .s-sonde.g-serie-1 { --serie: var(--voie-1); } .s-sonde.g-serie-2 { --serie: var(--voie-2); } .s-sonde.g-serie-3 { --serie: var(--voie-3); }
 .s-sonde text { fill: var(--encre); stroke: none; font-weight: 700; }
 .s-valeur { fill: var(--encre); stroke: none; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+.s-mesure { fill: var(--lien); stroke: none; font-family: var(--chiffres); font-weight: 700; font-variant-numeric: tabular-nums; }   /* lu au multimètre, pas réglé par l'utilisateur */
 .s-selection { fill: var(--lien); fill-opacity: .14; stroke: var(--lien); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .s-composant.s-selection, .s-fil.s-selection { fill: none; stroke-width: 3; stroke-dasharray: none; }
+.s-sonde.s-selection, .plan .s-sonde.s-selection { fill: var(--voie, var(--serie)); fill-opacity: 1; stroke: var(--lien); stroke-width: 4; stroke-dasharray: none; }      /* couleur de la voie et nom pleins, anneau ambre */
 .s-erreur { fill: var(--erreur); fill-opacity: .1; stroke: var(--erreur); stroke-width: 2; stroke-dasharray: 3 3; }
 .s-composant.s-erreur, .s-fil.s-erreur { fill: none; stroke-width: 3; }
 
@@ -314,7 +318,7 @@ dialog button.bouton-danger[value="oui"] { border-color: var(--erreur); backgrou
   background-position: var(--ox, 0) var(--oy, 0), var(--ox, 0) var(--oy, 0), var(--ox, 0) var(--oy, 0), var(--ox, 0) var(--oy, 0), 0 0; }
 .plan .s-grille { display: none; }
 .plan .s-valeur, .plan .s-sonde text { fill: var(--plan-encre); }
-.plan .s-sonde { fill: var(--serie); stroke: var(--plan-encre); stroke-width: 2; }
+.plan .s-sonde { fill: var(--voie, var(--serie)); stroke: var(--plan-encre); stroke-width: 2; }
 .plan .plan-dessin, .plan svg.plan-fond, .plan #svg-schema { display: block; width: 100%; height: 100%; min-height: 0; max-height: none; border: 0; border-radius: 0; background: none; }
 .plan-graphique { background: var(--ecran); }
 
@@ -336,7 +340,7 @@ dialog button.bouton-danger[value="oui"] { border-color: var(--erreur); backgrou
 .panneau-tete { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 8px 4px 16px; }
 .panneau-tete :is(h1, h2, h3) { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; letter-spacing: -.005em; text-overflow: ellipsis; white-space: nowrap; }
 .panneau-tete p { margin: 0; color: var(--encre-2); font-size: 13px; }
-.panneau-corps { min-height: 0; padding: 4px 16px 16px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.panneau-corps { flex: 1; min-height: 0; padding: 4px 16px 16px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .panneau[data-replie] .panneau-corps { display: none; }
 .bouton-icone { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--encre-2); cursor: pointer; }
 .bouton-icone svg { width: 22px; height: 22px; }
@@ -395,9 +399,31 @@ dialog button.bouton-danger[value="oui"] { border-color: var(--erreur); backgrou
 .instrument .g-courbe { stroke-width: 2.5; }
 .instrument-reglages { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--trait); color: var(--encre-2); font: 600 13px/1.3 var(--chiffres); }
 .instrument-reglages [class*="voie-"]::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--voie); }
-.g-curseur { fill: none; stroke: var(--lien); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.g-curseur { cursor: ew-resize; }
+.g-curseur-trait { fill: none; stroke: var(--lien); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.g-curseur-poignee { fill: var(--action); stroke: none; }
+.g-curseur text { fill: var(--action-texte); stroke: none; font: 700 13px/1 system-ui, -apple-system, sans-serif; }
+.g-curseur:focus { outline: none; }
+.g-curseur:focus-visible .g-curseur-trait { stroke-width: 3; stroke-dasharray: none; }
+.g-curseur:focus-visible .g-curseur-poignee { stroke: var(--encre); stroke-width: 2.5; }
+.g-lecture { fill: var(--serie); stroke: var(--papier); stroke-width: 2; }
 
 .mesures-voie { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin-bottom: 10px; padding-left: 12px; border-left: 4px solid var(--voie); border-radius: 4px; }
+
+/* dans la feuille, l'écran prend toute la hauteur libre : le svg remplit sa place (option remplir de dessiner) */
+.feuille .panneau-corps, .feuille [role="tabpanel"] { display: flex; flex-direction: column; }
+.feuille [role="tabpanel"] { flex: 1; min-height: 0; }
+.feuille .panneau-corps > *, .feuille [role="tabpanel"] > * { flex-shrink: 0; }
+.feuille .instrument { display: flex; flex: 1 1 200px; flex-direction: column; min-height: 170px; max-height: 560px; }
+.feuille .instrument svg { flex: 1; height: 0; min-height: 0; }
+@media (max-width: 899px) {      /* iPhone : les chiffres en une bande au-dessus de l'écran, visibles à mi-hauteur */
+  .feuille .chiffres { display: flex; order: -1; gap: 6px; margin: 0 -16px 8px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .feuille .chiffre:not(output) { flex: 1 0 auto; padding: 6px 10px 7px; }
+  .feuille .chiffre:not(output) .chiffre-valeur { font-size: 19px; }
+  .feuille .chiffre-nom { font-size: 12px; margin-bottom: 1px; }
+  .feuille .chiffre-unite { font-size: 13px; margin-left: 3px; }
+  .feuille .onglets { margin: 2px 12px 8px; }
+}
 
 /* palette du Labo : symboles sur touches */
 .plan .palette .bouton { min-height: 60px; padding: 6px 4px; border-color: transparent; border-radius: 14px; background: var(--surface-2); color: var(--encre); font-size: 12px; }
@@ -423,8 +449,82 @@ dialog button.bouton-danger[value="oui"] { border-color: var(--erreur); backgrou
 .vignette span { padding: 10px 14px 12px; }
 .vignette :is(.s-grille, .s-valeur, .s-sonde text) { display: none; }
 .vignette :is(.s-composant, .s-fil) { stroke-width: 3.5; }
-.vignette .s-sonde { fill: var(--serie); stroke: var(--plan-encre); }
+.vignette .s-sonde { fill: var(--voie, var(--serie)); stroke: var(--plan-encre); }
 @media (hover: hover) { .tuile:hover, .vignette:hover { border-color: var(--trait-fort); } }
+
+/* pas de vignette seule sur la dernière rangée */
+@media (max-width: 599px) { .galerie { grid-template-columns: 1fr 1fr; } .galerie > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
+@media (min-width: 1100px) {
+  .galerie:has(> :nth-child(4n):last-child) { grid-template-columns: repeat(4, 1fr); }
+  .galerie:has(> :nth-child(5n):last-child) { grid-template-columns: repeat(5, 1fr); }
+  .galerie:has(> :nth-child(6n):last-child) { grid-template-columns: repeat(6, 1fr); }
+}
+
+/* ================================================================ v2 : page du TP */
+/* Tableau façon tableur : .tableau.tableur. L'en-tête de colonne est un bouton (.colonne) : nom, symbole et unité, incertitude. */
+.tableur { flex: 1; min-height: 0; margin: 0; overflow: auto; border-width: 1px 0 0; border-radius: 0; background: var(--champ); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.tableur thead > tr > * { position: sticky; top: 0; z-index: 2; padding: 0; vertical-align: top; box-shadow: 0 1px 0 var(--trait-fort); }
+.tableur thead > tr > :first-child { left: 0; z-index: 3; }
+.tableur tbody th { font: 600 13px/1 var(--chiffres); }
+.colonne { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; width: 100%; min-width: 92px; min-height: 68px; padding: 8px 10px; border: 0; background: none; color: var(--encre); font: 600 14px/1.2 system-ui, -apple-system, sans-serif; text-align: right; cursor: pointer; }
+.colonne span { color: var(--encre-2); font-weight: 500; font-size: 13px; }
+.colonne small { margin-top: auto; padding-top: 2px; color: var(--encre-2); font: 500 12px/1.2 var(--chiffres); letter-spacing: -.02em; white-space: nowrap; }
+.colonne-manque small { color: var(--attention); }                 /* incertitude à renseigner */
+.colonne[aria-expanded="true"] { background: var(--action-doux); box-shadow: inset 0 -3px 0 var(--action); }
+.tableur td input, .tableur td output { min-width: 84px; padding: 8px 10px; font: 500 15px/1.4 var(--chiffres); letter-spacing: -.02em; }
+.tableur td { vertical-align: middle; }
+.tableur td output { color: var(--encre-2); }
+.tableur .calculee { background: var(--surface); }                 /* colonne calculée : non modifiable, fond plus clair */
+.tableur td input:focus { outline: 2px solid var(--action); outline-offset: -2px; border-radius: 3px; background: var(--surface-2); }
+.tableur tr:focus-within > th, .tableur .ligne-choisie > th { background: var(--action-doux); color: var(--lien); }
+.tableur .ligne-choisie > td { background: var(--action-doux); }
+.tableur .ligne-suspecte > td { background: var(--suspect-fond); }
+@media (hover: hover) { .colonne:hover { background: var(--surface-3); } }
+@media (hover: hover) and (min-width: 900px) { .tableur td input, .tableur td output { min-height: 36px; padding-block: 5px; } }      /* souris : plus de lignes visibles */
+@media (max-width: 899px) { .tableur td input { font-size: 16px; } }      /* sous 16 px, Safari zoome sur la case */
+.tableur-outils { display: flex; flex: none; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--trait); }
+.tableur-outils .bouton-icone:last-child { margin-left: auto; }
+
+/* graphique en grand : .instrument.graphe remplit son panneau (option remplir) */
+.graphe { display: flex; flex: 1; flex-direction: column; min-height: 200px; margin: 0; }
+.graphe > svg { flex: 1; height: 0; min-height: 0; }
+.legende { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; color: var(--encre-2); font-size: 13px; list-style: none; }
+.legende li { display: flex; align-items: center; gap: 6px; }
+.legende svg { width: 18px; height: 14px; }
+
+/* choix du modèle : une rangée de petites courbes */
+.modeles { display: flex; flex: none; gap: 8px; margin: 0; padding: 2px; overflow-x: auto; scrollbar-width: none; list-style: none; }
+.modeles > * { flex: 0 0 104px; }
+.modeles .vignette { border-radius: 14px; font-size: 12px; line-height: 1.2; }
+.modeles .vignette svg { aspect-ratio: 16 / 9; padding: 4px; }
+.modeles .vignette span { padding: 6px 8px 8px; }
+.vignette[aria-pressed="true"] { border-color: var(--action); background: var(--action-doux); box-shadow: 0 0 0 1px var(--action); }
+
+/* résultats */
+.panneau-corps > h3 { margin: 18px 0 8px; font-size: 16px; }
+.equation { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--champ); font: 600 14px/1.45 var(--chiffres); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.resultats { display: grid; gap: 8px; }
+.resultats .chiffre-valeur { font-size: 28px; }
+.point-signale { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--suspect); border-radius: 14px; background: var(--surface-2); font-size: 14px; line-height: 1.4; }
+.point-signale strong { font-size: 15px; }
+.point-signale p { margin: 0; color: var(--encre-2); }
+
+/* compte rendu : la feuille A4 posée sur le plan de travail */
+.bureau { overflow: auto; padding: 24px; }
+.bureau > .rapport { width: 210mm; max-width: 100%; min-height: 297mm; margin: 0 auto; padding: 18mm 16mm 20mm; border: 0; border-radius: 3px; box-shadow: var(--ombre); font-size: 11pt; line-height: 1.5; }
+.bureau > .rapport h1 { font-size: 18pt; } .bureau > .rapport h2 { font-size: 13pt; } .bureau > .rapport h3 { font-size: 11pt; }
+.bureau > .rapport table { font-size: 10pt; }
+.bureau > .rapport figure :is(img, svg) { display: block; max-width: 100%; margin-inline: auto; }
+.rapport figcaption { font-size: 10pt; text-align: center; }
+.rapport .vide { border: 1px dashed var(--lien); background: var(--action-doux); color: var(--lien); }      /* à compléter : visible à l'écran, discret sur papier */
+@media (max-width: 899px) { .bureau { padding: 12px 8px; } .bureau > .rapport { min-height: 0; padding: 24px 18px 32px; } }
+.actions-flottantes { display: flex; flex-direction: row; gap: 6px; padding: 6px; border-radius: 999px; }      /* iPhone : exports posés sur la feuille */
+.actions-flottantes > * { flex: 1 0 auto; justify-content: center; }
+.reste { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.reste > li > * { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 12px; background: none; color: var(--encre); font: 600 15px/1.3 system-ui, -apple-system, sans-serif; text-align: left; text-decoration: none; }
+.reste > li > :is(a, button) { background: var(--surface-2); cursor: pointer; }
+.reste svg { flex: none; width: 20px; height: 20px; color: var(--attention); }
+.reste .fait > * { color: var(--encre-2); font-weight: 500; } .reste .fait svg { color: var(--succes); }
 
 /* aide en contexte et notifications */
 .bulle-aide { max-width: 300px; padding: 12px 14px; border: 1px solid var(--trait-fort); border-radius: 14px; background: var(--surface-2); color: var(--encre); font-size: 14px; line-height: 1.45; box-shadow: var(--ombre); }
@@ -435,17 +535,19 @@ dialog button.bouton-danger[value="oui"] { border-color: var(--erreur); backgrou
 /* ================================================================ impression : seul le compte rendu reste */
 @page { size: A4; margin: 18mm 16mm 20mm; }
 @media print {
-  html, body { background: #fff; min-height: 0; }
-  .barre, .evitement, dialog, main > :not(#tp), #tp > :not(#etape-rapport), #etape-rapport > :not(.rapport-corps), .rapport-corps > .carte, .rapport-corps .actions { display: none !important; }
-  main, .ecran { padding: 0; margin: 0; max-width: none; }
-  .rapport-corps { display: block; }
-  .rapport { padding: 0; border: 0; overflow: visible; font-size: 11pt; }
+  /* quelle que soit la structure de l'écran : on ne garde que la feuille et ce qui la contient */
+  body *:not(:has(.rapport), .rapport, .rapport *) { display: none !important; }
+  html { color-scheme: light !important; }      /* sinon les marges de la page sortent noires en thème sombre */
+  html, body, body :has(.rapport) { position: static; display: block; width: auto; max-width: none; height: auto; min-height: 0; margin: 0; padding: 0; overflow: visible; border: 0; background: #fff; box-shadow: none; }
+  .rapport, .bureau > .rapport { width: auto; min-height: 0; padding: 0; border: 0; box-shadow: none; overflow: visible; font-size: 11pt; }
   .rapport h1 { font-size: 18pt; } .rapport h2 { font-size: 13pt; } .rapport h3 { font-size: 11pt; }
   .rapport table { font-size: 10pt; }
   .rapport .tableau { overflow: visible; }
   .rapport .tableau td { white-space: normal; }   /* un tableau très large passe à la ligne au lieu d'être coupé */
+  .rapport .vide { border: 0; padding: 0; background: none; color: #555; }
   .rapport h1, .rapport h2, .rapport h3 { break-after: avoid; }
-  .rapport tr, .rapport svg, .rapport figure { break-inside: avoid; }
+  .rapport tr, .rapport svg, .rapport img, .rapport figure { break-inside: avoid; }
+  .rapport :is(img, svg) { max-height: 200mm; }
   .rapport thead { display: table-header-group; }
   .rapport p { orphans: 3; widows: 3; }
 }

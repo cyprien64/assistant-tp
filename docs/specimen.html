@@ -7,7 +7,7 @@
 <title>Échantillon de style, Assistant de TP</title>
 <link rel="stylesheet" href="../css/style.css">
 <!-- Échantillon : montre le style de la v2 avec de vrais montages et de vrais calculs. Le placement ci-dessous ne sert qu'ici, celui du site est dans la structure des écrans.
-     Adresses : #labo, #accueil, #elements ; ajouter ?theme=clair pour le thème clair. -->
+     Adresses : #labo, #accueil, #tp, #rapport, #elements ; ajouter ?theme=clair pour le thème clair. -->
 <style>
   body { overflow: hidden; }
   body > main { padding: 0; }
@@ -33,6 +33,13 @@
   .grille-elements { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   .grille-elements .panneau { padding: 16px; gap: 12px; }
   .icones { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; } .icones div { display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--encre-2); text-align: center; overflow-wrap: anywhere; } .icones svg { width: 26px; height: 26px; color: var(--encre); } .icones .large svg { width: 58px; height: 36px; }
+  .instrument svg[viewBox='0 0 400 240'] path { vector-effect: non-scaling-stroke; }
+  .t-titre { top: 12px; left: 112px; width: 440px; }
+  .t-tableau { top: 80px; left: 112px; bottom: 12px; width: 440px; overflow: hidden; }
+  .t-courbe { top: 12px; left: 564px; right: 344px; bottom: 12px; } .t-courbe .panneau-corps { display: flex; flex-direction: column; gap: 10px; }
+  .t-resultats { top: 12px; right: 12px; bottom: 12px; width: 320px; }
+  .r-suivi { top: 80px; left: 112px; bottom: 12px; width: 440px; } .r-suivi .panneau-corps { display: flex; flex-direction: column; gap: 14px; }
+  .bureau { position: absolute; inset: 0 0 0 564px; } .t-onglets, .r-actions { display: none; }
   .feuille-poignee { width: 100%; height: 26px; flex: none; }
   @media (min-width: 900px) { .barre-bas, .feuille-poignee { display: none; } }
   @media (max-width: 899px) {
@@ -42,10 +49,15 @@
     .p-palette .panneau-tete { display: none; } .p-palette .panneau-corps { padding: 0; }
     .palette-touches { display: flex; overflow-x: auto; scrollbar-width: none; } .touche { flex: none; background: var(--surface); }
     .p-instruments { left: 0; right: 0; top: 47%; bottom: calc(65px + var(--bas)); width: auto; }
+    .t-titre { top: calc(8px + var(--haut)); left: 8px; right: 8px; width: auto; }
+    .t-onglets { display: flex; position: absolute; top: calc(68px + var(--haut)); left: 8px; right: 8px; margin: 0; box-shadow: var(--ombre); }
+    .t-tableau, .t-courbe, .t-resultats, .r-suivi { top: calc(134px + var(--haut)); left: 8px; right: 8px; bottom: calc(73px + var(--bas)); width: auto; }
+    .bureau { inset: calc(130px + var(--haut)) 0 calc(65px + var(--bas)); }
+    .plan[data-onglet="mesures"] > :is(.t-courbe, .t-resultats), .plan[data-onglet="courbe"] > :is(.t-tableau, .t-resultats), .plan[data-onglet="resultats"] > :is(.t-tableau, .t-courbe), .plan[data-onglet="rapport"] > .r-suivi { display: none; }
+    .r-actions { display: flex; left: 12px; right: 12px; bottom: calc(75px + var(--bas)); } .bureau > .rapport { margin-bottom: 70px; }
     .page { padding: calc(20px + var(--haut)) 16px 100px; } .page h1 { font-size: 30px; }
     .tuiles { grid-template-columns: 1fr 1fr; } .tuile-principale { grid-column: 1 / -1; min-height: 124px; }
     .reprendre { grid-template-columns: 1fr; } .reprendre > div { padding: 18px 20px 20px; } .reprendre > svg { order: -1; height: 190px !important; }
-    .galerie { grid-template-columns: 1fr 1fr; }
   }
 </style>
 </head>
@@ -55,14 +67,16 @@
 import { MONTAGES, simuler, ecrireValeur } from "../js/circuit.js";
 import { dessinerSchema, cadrer, PAS } from "../js/schema.js";
 import { dessiner } from "../js/graphique.js";
-import { MODELES } from "../js/calcul.js";
+import { MODELES, calculerTableau, ajuster, suspects, comparer, unitesParametres, formater } from "../js/calcul.js";
+import { EXEMPLE } from "../js/exemple.js";
+import { versHTML } from "../js/rapport.js";
 
 const vue = location.hash.slice(1) || "labo";
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") === "clair" ? "clair" : "sombre";
 const scene = document.getElementById("scene");
 const ic = (id, feuille = "interface") => `<svg aria-hidden="true"><use href="../icons/${feuille}.svg#${id}"/></svg>`;
 const icone = (id, nom, plus = "") => `<button type="button" class="bouton-icone" aria-label="${nom}" ${plus}>${ic(id)}</button>`;
-const rubrique = vue === "accueil" ? "accueil" : "labo";
+const rubrique = { accueil: "accueil", tp: "tp", rapport: "tp" }[vue] ?? "labo";
 const nav = [["accueil", "Accueil"], ["tp", "Mes TP"], ["labo", "Labo"], ["outils", "Outils"], ["aide", "Aide"]]
   .map(([id, nom]) => `<a class="rail-item" href="#${id}" data-rubrique="${id}" ${id === rubrique ? 'aria-current="page"' : ""}>${ic(id)}<span>${nom}</span></a>`).join("");
 document.body.insertAdjacentHTML("afterbegin", `<nav class="rail" aria-label="Rubriques">${nav}<button type="button" class="rail-item rail-fin" id="theme">${ic("theme-auto")}<span>Thème</span></button></nav><nav class="barre-bas" aria-label="Rubriques">${nav}</nav>`);
@@ -74,7 +88,7 @@ const chiffre = (nom, valeur, unite, voie = "") => `<div class="chiffre ${voie}"
 
 if (vue === "labo") {
   const { titre, montage } = copie("rc-passe-bas");
-  montage.analyse = { type: "temporelle", duree: 0.003, pas: 0.000005 };
+  montage.analyse = { type: "temporelle", duree: 0.002, pas: 0.000005 };
   const palette = [["resistance", "Résistance"], ["condensateur", "Condens."], ["bobine", "Bobine"], ["sourceTension-sinus", "Tension"], ["sourceCourant", "Courant"], ["diode", "Diode"], ["aop", "AOP"], ["masse", "Masse"], ["potentiometre", "Potentio."], ["interrupteur", "Inter."], ["zener", "Zener"], ["del", "DEL"], ["npn", "NPN"], ["pnp", "PNP"]];
   scene.innerHTML = `<section class="plan"><svg class="plan-dessin"></svg>
     <header class="panneau p-titre"><div class="panneau-tete"><h1>${titre}</h1>${icone("outil-annuler", "Annuler").replace("interface", "composants")}${icone("outil-retablir", "Rétablir", "disabled").replace("interface", "composants")}${icone("plus-options", "Autres actions")}</div></header>
@@ -85,12 +99,12 @@ if (vue === "labo") {
     <div class="panneau flottant zoom">${icone("plus", "Zoomer")}${icone("moins", "Dézoomer")}${icone("recentrer", "Recentrer")}</div>
     <section class="panneau feuille p-instruments" data-hauteur="mi"><button type="button" class="feuille-poignee" aria-label="Changer la hauteur du panneau"></button>
       <div class="onglets" role="tablist">${[["oscilloscope", "Oscillo"], ["bode", "Bode"], ["multimetre", "Multimètre"], ["mesures", "Mesures"]].map(([id, nom], k) => `<button type="button" role="tab" class="onglet" aria-selected="${!k}">${ic(id)}${nom}</button>`).join("")}</div>
-      <div class="panneau-corps"><div class="instrument"><svg viewBox="0 0 400 240" role="img" aria-label="Oscilloscope"></svg><div class="instrument-reglages"><span class="voie-1">500 mV</span><span class="voie-2">500 mV</span><span>300 µs/div</span></div></div>
+      <div class="panneau-corps"><div class="instrument"><svg viewBox="0 0 400 240" preserveAspectRatio="none" role="img" aria-label="Oscilloscope"></svg><div class="instrument-reglages"><span class="voie-1">500 mV</span><span class="voie-2">500 mV</span><span>200 µs/div</span></div></div>
       <div class="chiffres"></div><div class="commandes" style="margin-top:14px"></div></div></section></section>`;
   const plan = scene.querySelector(".plan"), svg = plan.querySelector(".plan-dessin"), ecran = scene.querySelector(".instrument svg");
   const R = montage.composants.find((c) => c.id === "R1"), C = montage.composants.find((c) => c.id === "C1"), V = montage.composants.find((c) => c.id === "V1");
   const reglages = { R: [() => R.params.R, (v) => { R.params.R = v; }, "Ω", 2, 4, "Résistance R1"], C: [() => C.params.C, (v) => { C.params.C = v; }, "F", -8, -6, "Condensateur C1"], f: [() => V.params.frequence, (v) => { V.params.frequence = v; }, "Hz", 2, 4, "Fréquence V1"] };
-  scene.querySelector(".commandes").innerHTML = ["R", "C", "f"].map((p) => `<label class="glissiere">${reglages[p][5]}<output class="chiffre" data-de="${p}"></output><input type="range" data-param="${p}" min="${reglages[p][3]}" max="${reglages[p][4]}" step="0.01"></label>`).join("");
+  scene.querySelector(".commandes").innerHTML = ["C", "f"].map((p) => `<label class="glissiere">${reglages[p][5]}<output class="chiffre" data-de="${p}"></output><input type="range" data-param="${p}" min="${reglages[p][3]}" max="${reglages[p][4]}" step="0.01"></label>`).join("");
 
   function placer() {
     const tel = innerWidth < 900, W = innerWidth, H = innerHeight, v = cadrer(montage);
@@ -102,7 +116,7 @@ if (vue === "labo") {
   }
   function tracer() {
     dessinerSchema(svg, montage, { selection: "R1" }); placer();
-    const r = simuler(montage), X = (t) => (t / 0.003) * 400, Y = (u) => 120 - u * 60;
+    const r = simuler(montage), X = (t) => (t / 0.002) * 400, Y = (u) => 120 - u * 60;
     let h = "";
     for (let x = 0; x <= 400; x += 40) h += `<path class="g-grille" d="M${x} 0V240"/>`;
     for (let y = 0; y <= 240; y += 30) h += `<path class="g-grille" d="M0 ${y}H400"/>`;
@@ -111,7 +125,7 @@ if (vue === "labo") {
     ecran.innerHTML = h;
     const fin = (s) => s.valeurs.slice(-Math.min(s.valeurs.length, Math.ceil(1 / V.params.frequence / 5e-6)));
     const cc = r.series.map((s) => Math.max(...fin(s)) - Math.min(...fin(s))), fc = 1 / (2 * Math.PI * R.params.R * C.params.C);
-    scene.querySelector(".chiffres").innerHTML = chiffre("Ue crête à crête", nombre(cc[0]), "V", "voie-1") + chiffre("Us crête à crête", nombre(cc[1]), "V", "voie-2") + chiffre("Coupure fc", nombre(fc >= 1000 ? fc / 1000 : fc), fc >= 1000 ? "kHz" : "Hz") + chiffre("Gain", nombre(20 * Math.log10(cc[1] / cc[0])), "dB");
+    scene.querySelector(".chiffres").innerHTML = chiffre("Ue c. à c.", nombre(cc[0]), "V", "voie-1") + chiffre("Us c. à c.", nombre(cc[1]), "V", "voie-2") + chiffre("Coupure fc", nombre(fc >= 1000 ? fc / 1000 : fc), fc >= 1000 ? "kHz" : "Hz") + chiffre("Gain", nombre(20 * Math.log10(cc[1] / cc[0])), "dB");
     for (const [p, [lire, , unite, min, max]] of Object.entries(reglages)) {
       scene.querySelectorAll(`[data-de="${p}"]`).forEach((o) => { o.textContent = ecrireValeur(Number(lire().toPrecision(3)), unite); });
       scene.querySelectorAll(`[data-param="${p}"]`).forEach((i) => { i.value = Math.log10(lire()); i.style.setProperty("--p", ((Math.log10(lire()) - min) / (max - min)) * 100); });
@@ -140,6 +154,47 @@ if (vue === "labo") {
   }
   const formes = { chargeRC: (t) => 1 - Math.exp(-4.5 * t), proportionnel: (t) => t, passeBas1: (t) => 1 / Math.hypot(1, (10 ** (3 * t - 1.6))), parabole: (t) => t * t };
   for (const s of scene.querySelectorAll("[data-modele]")) s.innerHTML = `<path class="g-axe" d="M14 8V88H152"/><path class="g-courbe" style="stroke-width:3.5" d="M${Array.from({ length: 41 }, (_, k) => `${14 + k * 3.3} ${88 - 72 * formes[s.dataset.modele](k / 40)}`).join("L")}"/>`;
+} else if (vue === "tp" || vue === "rapport") {
+  const tp = structuredClone(EXEMPLE), g = tp.graphique, tab = calculerTableau(tp), col = (id) => tp.colonnes.findIndex((c) => c.id === id);
+  const jx = col(g.x), jy = col(g.y), nomCol = (c) => (c.unite ? `${c.nom} (${c.unite})` : c.nom);
+  const points = tab.valeurs.map((l, i) => ({ x: l[jx], y: l[jy], ux: tab.u[i][jx], uy: tab.u[i][jy], i }));
+  const a = { modele: g.modele, ...ajuster(points, g.modele) }, douteux = suspects(a), unites = unitesParametres(g.modele, "Hz", "dB");
+  const options = { points, exclus: [], suspects: douteux, ajustement: a, titreX: nomCol(tp.colonnes[jx]), titreY: nomCol(tp.colonnes[jy]), logX: g.logX, logY: g.logY };
+  const onglet = new URLSearchParams(location.search).get("onglet") ?? (vue === "rapport" ? "rapport" : "mesures");
+  const onglets = [["mesures", "Mesures", "mesures"], ["courbe", "Courbe", "tp"], ["resultats", "Résultats", "valide"], ["rapport", "Rapport", "rapport"]];
+  const tete = `<header class="panneau t-titre"><div class="panneau-tete"><h1>${tp.titre}</h1>${icone("outil-annuler", "Annuler").replace("interface", "composants")}${icone("plus-options", "Autres actions")}</div></header>
+    <div class="onglets t-onglets" role="tablist">${onglets.map(([id, nom, i]) => `<button type="button" role="tab" class="onglet" data-onglet="${id}" aria-selected="${id === onglet}">${ic(i)}${nom}</button>`).join("")}</div>`;
+  if (vue === "tp") {
+    const nb = (v) => (v === null ? "" : String(Number(v.toPrecision(4))).replace(".", ",").replace("-", "−"));
+    const mentions = ["± 0,5 %", "± notice", "± notice", "calculée"];
+    const formes = { affine: ["Droite", (t) => 0.1 + 0.8 * t], parabole: ["Parabole", (t) => t * t], exponentielle: ["Exponentielle", (t) => Math.exp(3 * (t - 1))], chargeRC: ["Charge RC", (t) => 1 - Math.exp(-4.5 * t)], passeBas1dB: ["Passe-bas (dB)", (t) => 1 - Math.log10(1 + 10 ** (4 * t - 2)) / 2.2], passeHaut1dB: ["Passe-haut (dB)", (t) => 1 - Math.log10(1 + 10 ** (2 - 4 * t)) / 2.2] };
+    const p = Object.fromEntries(a.parametres.map((q) => [q.nom, q])), t = tp.theorie[0], c = comparer(p.fc.valeur, p.fc.u, t.valeur, t.u);
+    const res = (q, unite, nom) => { const [v, u] = formater(q.valeur, q.u).split(" ± "); return `<div class="chiffre"><span class="chiffre-nom">${nom}</span><span class="chiffre-valeur">${v}</span><span class="chiffre-unite">${unite}</span><span class="chiffre-incertitude">± ${u} ${unite}</span></div>`; };
+    scene.innerHTML = `<section class="plan" data-onglet="${onglet}">${tete}
+      <section class="panneau t-tableau"><div class="tableau tableur"><table><thead><tr><td></td>${tp.colonnes.map((c, j) => `<th scope="col"><button type="button" class="colonne">${c.nom.replace("Tension d'entrée", "Entrée").replace("Tension de sortie", "Sortie")}<span>${c.symbole} (${c.unite})</span><small>${mentions[j]}</small></button></th>`).join("")}</tr></thead><tbody>${[...tp.lignes, [null, null, null, null]].map((l, i) => `<tr class="${douteux.some((s) => s.i === i) ? "ligne-suspecte" : ""}"><th scope="row">${i + 1}</th>${l.map((v, j) => (tp.colonnes[j].formule ? `<td class="calculee"><output>${nb(tab.valeurs[i]?.[j] ?? null)}</output></td>` : `<td><input inputmode="decimal" aria-label="${tp.colonnes[j].nom}, ligne ${i + 1}" value="${nb(v)}"></td>`)).join("")}</tr>`).join("")}</tbody></table></div>
+        <div class="tableur-outils"><button type="button" class="bouton">${ic("plus")}Colonne</button>${icone("coller", "Coller un tableau")}${icone("photo", "Ajouter une photo")}${icone("plus-options", "Autres actions")}</div></section>
+      <section class="panneau t-courbe"><div class="panneau-tete"><h2>Gain selon la fréquence</h2>${icone("curseur", "Curseurs de lecture")}${icone("recentrer", "Tout revoir")}</div><div class="panneau-corps">
+        <div class="instrument graphe"><svg id="courbe" role="img" aria-label="Gain selon la fréquence"></svg></div>
+        <ul class="modeles">${Object.entries(formes).map(([id, [nom]]) => `<li><button type="button" class="vignette vignette-courbe" aria-pressed="${id === g.modele}"><svg viewBox="0 0 160 90" data-forme="${id}"></svg><span>${nom}</span></button></li>`).join("")}</ul></div></section>
+      <section class="panneau t-resultats"><div class="panneau-tete"><h2>Résultats</h2></div><div class="panneau-corps">
+        <p class="equation">${MODELES[g.modele].equation}</p>
+        <div class="resultats">${res(p.fc, unites[1], "Coupure fc")}${res(p.G0, unites[0], "Gain G0")}</div>
+        <h3>Écart à la théorie</h3><div class="chiffres"><div class="chiffre"><span class="chiffre-nom">fc calculée</span><span class="chiffre-valeur">${nb(t.valeur)}</span><span class="chiffre-unite">Hz</span></div><div class="chiffre"><span class="chiffre-nom">Écart</span><span class="chiffre-valeur">${nombre(c.ecartRelatif * 100, 2)}</span><span class="chiffre-unite">%</span></div></div>
+        ${douteux.length ? `<h3>À vérifier</h3>${douteux.map((s) => `<div class="point-signale"><strong>Ligne ${s.i + 1}</strong><p>${s.raison}</p><div class="puces"><button type="button" class="puce">Garder</button><button type="button" class="puce">Exclure</button></div></div>`).join("")}` : ""}</div></section></section>`;
+    for (const s of scene.querySelectorAll("[data-forme]")) s.innerHTML = `<path class="g-axe" d="M12 6V80H152"/><path class="g-courbe" style="stroke-width:4" d="M${Array.from({ length: 41 }, (_, k) => `${12 + k * 3.4} ${80 - 68 * formes[s.dataset.forme][1](k / 40)}`).join("L")}"/>`;
+    const tracer = () => { const s = document.getElementById("courbe"); if (s.getClientRects().length) dessiner(s, { ...options, remplir: true }); };
+    tracer(); scene.querySelector(".modeles [aria-pressed=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    scene.addEventListener("click", (ev) => { const b = ev.target.closest(".t-onglets [data-onglet]"); if (b) { scene.firstChild.dataset.onglet = b.dataset.onglet; b.parentNode.childNodes.forEach((x) => x.setAttribute?.("aria-selected", String(x === b))); tracer(); } });
+  } else {
+    const papier = document.createElementNS("http://www.w3.org/2000/svg", "svg"), hote = document.createElement("div");
+    hote.className = "theme-clair"; hote.style.cssText = "position:absolute;visibility:hidden;width:640px"; papier.style.width = "640px"; hote.append(papier); document.body.append(hote);
+    dessiner(papier, options); hote.remove(); papier.removeAttribute("style");
+    const reste = [["Objectif", 1], ["Mesures", 1], ["Graphique", 1], ["Analyse", 0], ["Conclusion", 0]];
+    scene.innerHTML = `<section class="plan" data-onglet="${onglet}"><div class="bureau"><article class="rapport">${versHTML(tp, { tableau: tab, ajustement: a, suspects: douteux, comparaisons: [], unites, masques: [], svg: papier.outerHTML })}</article></div>${tete}
+      <section class="panneau r-suivi"><div class="panneau-tete"><h2>Compte rendu</h2></div><div class="panneau-corps"><ul class="reste">${reste.map(([nom, ok]) => `<li class="${ok ? "fait" : ""}">${ok ? `<span>${ic("valide")}${nom}</span>` : `<button type="button">${ic("alerte")}${nom} à compléter</button>`}</li>`).join("")}</ul>
+        <button type="button" class="bouton bouton-principal" onclick="print()">Imprimer ou enregistrer en PDF</button><div class="puces"><button type="button" class="puce">Word</button><button type="button" class="puce">Markdown</button></div></div></section>
+      <div class="panneau r-actions actions-flottantes"><button type="button" class="puce">2 à compléter</button><button type="button" class="puce">Word</button><button type="button" class="bouton bouton-principal" onclick="print()">PDF</button></div></section>`;
+  }
 } else {
   const symboles = async (f) => [...new DOMParser().parseFromString(await (await fetch(`../icons/${f}.svg`)).text(), "image/svg+xml").querySelectorAll("symbol")].map((s) => s.id);
   const [a, b] = await Promise.all(["interface", "composants"].map(symboles));
