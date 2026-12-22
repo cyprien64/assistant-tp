@@ -12,6 +12,9 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Navigateurs et bibliothèques système déjà installés : leur installation prenait de 30 s à plus de 7 min selon les serveurs.
+    # Même version que le paquet playwright installé plus bas.
+    container: mcr.microsoft.com/playwright:v1.65.1-noble
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,10 +26,13 @@ jobs:
       - name: Calculs, import, simulation et fichiers du site
         run: npm test
 
+      - name: Playwright
+        timeout-minutes: 3
+        run: npm i --silent --ignore-scripts --no-save --no-package-lock playwright@1.65.1
+
       - name: Parcours dans Chrome et Safari (WebKit)
+        timeout-minutes: 6
         run: |
-          npm i --silent --ignore-scripts --no-save --no-package-lock playwright@1.65.1
-          npx playwright install --with-deps chromium webkit > /dev/null
           node tests/navigateur.mjs chromium webkit
           node tests/tactile.mjs
           node tests/trace.mjs chromium webkit

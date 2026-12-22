@@ -1,7 +1,7 @@
 // Parcours complet dans de vrais navigateurs : node tests/navigateur.mjs chromium webkit
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { playwright, servir } from "./serveur.mjs";
+import { limiter, playwright, servir } from "./serveur.mjs";
 
 const { adresse, serveur } = await servir();
 
@@ -92,6 +92,6 @@ async function parcours(nom, ecran) {
 
 let echec = false;
 const taches = (process.argv.slice(2).length ? process.argv.slice(2) : ["chromium"]).flatMap((n) => [[n, { width: 1440, height: 900 }], [n, { width: 390, height: 844 }]]);
-for (const r of await Promise.allSettled(taches.map((t) => parcours(...t)))) if (r.status === "rejected") { echec = true; console.error(r.reason); }
+for (const r of await Promise.allSettled(taches.map((t) => limiter(`${t[0]} ${t[1].width} px`, parcours(...t))))) if (r.status === "rejected") { echec = true; console.error(r.reason); }
 serveur.close();
 process.exit(echec ? 1 : 0);

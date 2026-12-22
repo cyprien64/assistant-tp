@@ -166,12 +166,14 @@ const DIMENSIONS = {
   passeBas1dB: { G0: [1, 0], fc: [0, 1] }, passeHaut1dB: { G0: [1, 0], fc: [0, 1] },
 };
 
-/** null si l'unité ne peut pas être écrite (amplitude d'une loi de puissance). */
+/** null si l'unité ne peut pas être écrite : amplitude d'une loi de puissance, ou unité de y non renseignée alors que celle de x l'est. */
 function uniteParametre(idModele, parametre, uniteX, uniteY) {
   const d = DIMENSIONS[idModele]?.[parametre];
   if (!d) return null;
   const x = (uniteX ?? "").trim(), y = d[0] ? (uniteY ?? "").trim() : "";
-  if (d[1] === 0 || !x) return y;
+  if (d[1] === 0) return y;
+  if (!x) return y;
+  if (d[0] && !y) return null;                               // unité de y à renseigner, plutôt que « 1/A »
   if (d[1] === 1) return x;
   if (d[1] === -1 && x === y) return "";
   const bas = /[/·.*^\s²³⁻-]/.test(x) ? `(${x})` : x;
@@ -307,7 +309,7 @@ export function ajuster(points, idModele) {
     const reste = Math.max(0, c - r[i] ** 2 / Math.max(1 - levier, 1e-12));
     const student = ddl >= 2 && 1 - levier > 1e-9 && Math.abs(bruts[i]) > 1e-9 * ampleur
       ? Math.abs(r[i]) / Math.sqrt((1 - levier) * reste / (ddl - 1)) : null;      // résidu studentisé, point retiré
-    return { i: pt.i, x: pt.x, residu: bruts[i], normalise: pondere ? r[i] : (s2 > 0 ? r[i] / Math.sqrt(s2) : null), student };
+    return { i: pt.i, x: pt.x, residu: bruts[i], sigma: pondere ? sigma(pt, p) : null, normalise: pondere ? r[i] : (s2 > 0 ? r[i] / Math.sqrt(s2) : null), student };
   });
   return {
     ok: true, erreur: null, modele: idModele,
@@ -316,6 +318,33 @@ export function ajuster(points, idModele) {
     chi2Reduit: pondere && ddl > 0 ? c / ddl : null, ddl, pondere, nonPondere,
     uxInconnue: pts.some((pt) => !fini(pt.ux)), residus,
   };
+}
+
+// ---------- Comparaison des modèles ----------
+
+/**
+ * Ajuste tous les modèles et les classe par critère d'Akaike corrigé (AICc ; Burnham et Anderson, Model Selection and Multimodel Inference, 2002) :
+ * il récompense la fidélité aux points et pénalise les paramètres en trop. ecart : AICc moins celui du meilleur ; proche : moins de 2, les points ne départagent pas.
+ * C'est une aide au choix : un modèle se justifie d'abord par la physique. Modèles en dB seulement si uniteY vaut « dB », et inversement.
+ */
+export function comparerModeles(points, { uniteY = "" } = {}) {
+  const pts = points.filter((p) => fini(p.x) && fini(p.y)), n = pts.length, enDB = uniteY.trim() === "dB";
+  const ampleur = Math.max(...pts.map((p) => Math.abs(p.y)), 0);
+  const essais = Object.keys(MODELES).filter((id) => (/dB$/.test(id) ? enDB : !(enDB && /^passe/.test(id)))).map((modele) => {
+    const resultat = ajuster(points, modele);
+    if (!resultat.ok) return { modele, ok: false, erreur: resultat.erreur, resultat, aicc: null };
+    // Pondéré : −2·ln(vraisemblance) avec les incertitudes connues. Sinon la dispersion est un paramètre de plus.
+    const k = resultat.parametres.length + (resultat.pondere ? 0 : 1);
+    if (n - k - 1 <= 0) return { modele, ok: false, erreur: "Pas assez de points pour juger ce modèle.", resultat, aicc: null };
+    const carres = resultat.residus.reduce((s, r) => s + r.residu ** 2, 0) / n, plancher = (1e-9 * ampleur) ** 2 || 1e-300;
+    const ecartAjuste = resultat.pondere ? resultat.residus.reduce((s, r) => s + r.normalise ** 2 + 2 * Math.log(r.sigma), 0) : n * Math.log(Math.max(carres, plancher));
+    return { modele, ok: true, erreur: null, resultat, aicc: ecartAjuste + 2 * k + 2 * k * (k + 1) / (n - k - 1) };
+  });
+  // Un classement mélangeant ajustements pondérés et non pondérés n'aurait pas de sens.
+  const poids = new Set(essais.filter((e) => e.ok).map((e) => e.resultat.pondere)), comparables = poids.size <= 1;
+  const min = Math.min(...essais.filter((e) => e.ok).map((e) => e.aicc));
+  return essais.map((e) => ({ ...e, ecart: e.ok && comparables ? e.aicc - min : null, proche: e.ok && comparables && e.aicc - min < 2 }))
+    .sort((a, b) => b.ok - a.ok || (a.ok ? a.aicc - b.aicc : 0));
 }
 
 // ---------- Points suspects ----------

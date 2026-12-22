@@ -136,8 +136,10 @@ export function netliste(montage) {
 // ---------- Systèmes linéaires ----------
 
 /** Décomposition LU avec pivot partiel ; null si le système est singulier. Matrices en Float64Array n × n. */
-function factoriser(A, n) {
-  const m = Float64Array.from(A), perm = Array.from({ length: n }, (_, i) => i);
+function factoriser(A, n) { return factoriserSurPlace(Float64Array.from(A), n, new Int32Array(n)); }
+/** Même calcul sans copie : A est remplacée par sa décomposition. */
+function factoriserSurPlace(m, n, perm) {
+  for (let i = 0; i < n; i++) perm[i] = i;
   for (let k = 0; k < n; k++) {
     let p = k;
     for (let i = k + 1; i < n; i++) if (Math.abs(m[i * n + k]) > Math.abs(m[p * n + k])) p = i;
@@ -145,7 +147,7 @@ function factoriser(A, n) {
     if (!(Math.abs(pivot) > 1e-30) || !fini(pivot)) return null;
     if (p !== k) {
       for (let j = 0; j < n; j++) { const t = m[k * n + j]; m[k * n + j] = m[p * n + j]; m[p * n + j] = t; }
-      [perm[k], perm[p]] = [perm[p], perm[k]];
+      const t = perm[k]; perm[k] = perm[p]; perm[p] = t;
     }
     for (let i = k + 1; i < n; i++) {
       const q = m[i * n + k] / pivot;
@@ -238,12 +240,17 @@ function* combinaisons(avant, k) {
 }
 
 class Solveur {
-  constructor(sys) { this.sys = sys; this.cache = new Map(); }
+  constructor(sys) {
+    this.sys = sys; this.cache = new Map();
+    this.M = new Float64Array(sys.n * sys.n); this.s = new Float64Array(sys.n); this.perm = new Int32Array(sys.n);      // réutilisés à chaque tour de Newton
+    this.critiques = sys.diodes.map((d) => d.nVt * Math.log(d.nVt / (Math.SQRT2 * d.Is)));
+  }
 
   matrice(alpha, etats) {
+    if (this.derniere && this.derniere.alpha === alpha && this.derniere.etats === etats) return this.derniere.r;
     const cle = `${alpha}|${etats}`;
     let r = this.cache.get(cle);
-    if (r) return r;
+    if (r) { this.derniere = { alpha, etats, r }; return r; }
     const { n, G, C, aops } = this.sys;
     const M = G.map((g, k) => g + alpha * C[k]);
     aops.forEach((o, i) => {
@@ -253,6 +260,7 @@ class Solveur {
     r = { M, lu: null };
     if (this.cache.size > 60) this.cache.clear();
     this.cache.set(cle, r);
+    this.derniere = { alpha, etats, r };
     return r;
   }
 
@@ -262,30 +270,34 @@ class Solveur {
     const mat = this.matrice(alpha, etats);
     if (!diodes.length) { mat.lu ??= factoriser(mat.M, n); return mat.lu && substituer(mat.lu, b); }
     let x = x0;
-    const v = diodes.map((d) => Math.min(tension(x0, d.a) - tension(x0, d.b), d.nVt * Math.log(d.nVt / (Math.SQRT2 * d.Is)) + 5 * d.nVt));
+    const v = diodes.map((d, k) => Math.min(tension(x0, d.a) - tension(x0, d.b), this.critiques[k] + 5 * d.nVt));
     for (let tour = 0; tour < 150; tour++) {
-      const M = Float64Array.from(mat.M), s = Float64Array.from(b);
-      diodes.forEach((d, k) => {
+      const { M, s } = this;
+      M.set(mat.M); s.set(b);
+      for (let k = 0; k < diodes.length; k++) {
+        const d = diodes[k];
         const ex = d.Is * Math.exp(Math.max(-700, v[k] / d.nVt)), g = ex / d.nVt + GMIN + fuite, i0 = ex - d.Is + (GMIN + fuite) * v[k] - g * v[k];
         if (d.a >= 0) { M[d.a * n + d.a] += g; s[d.a] -= i0; }
         if (d.b >= 0) { M[d.b * n + d.b] += g; s[d.b] += i0; }
         if (d.a >= 0 && d.b >= 0) { M[d.a * n + d.b] -= g; M[d.b * n + d.a] -= g; }
-      });
-      const lu = factoriser(M, n);
+      }
+      const lu = factoriserSurPlace(M, n, this.perm);
       if (!lu) return null;
       x = substituer(lu, s);
-      let fin = true;
-      diodes.forEach((d, k) => {
-        const w = tension(x, d.a) - tension(x, d.b), critique = d.nVt * Math.log(d.nVt / (Math.SQRT2 * d.Is));
+      let fin = true, bouge = 0;
+      for (let k = 0; k < diodes.length; k++) {
+        const d = diodes[k];
+        const w = tension(x, d.a) - tension(x, d.b), critique = this.critiques[k];
         let u = w;
         if (w > critique && Math.abs(w - v[k]) > 2 * d.nVt) {               // limitation usuelle de SPICE (pnjlim)
           if (v[k] > 0) { const q = 1 + (w - v[k]) / d.nVt; u = q > 0 ? v[k] + d.nVt * Math.log(q) : critique; } else u = d.nVt * Math.log(w / d.nVt);
         }
         if (!(Math.abs(w - v[k]) <= 1e-9 + 1e-9 * Math.abs(w))) fin = false;
+        bouge = Math.max(bouge, Math.abs(w - v[k]));
         v[k] = u;
-      });
+      }
       if (!x.every(fini)) return null;
-      if (fin) return x;
+      if (fin || (tour > 25 && bouge < 1e-6)) return x;      // une bobine fait trembler les tensions au niveau des arrondis
     }
     return null;
   }
@@ -384,7 +396,7 @@ function temporelle(net, sys, sondes, { duree, pas, regime = "demarrage" }, aver
     const avancer = (alpha, b, depart) => { const s = solveur.resoudre(alpha, b, depart, etats); etats = s.etats; if (etats.some((e) => e !== 0)) sature = true; return s.x; };
     // Après un front : petit pas implicite, les condensateurs gardent leur charge et le reste s'ajuste.
     const recaler = (t, cote) => {
-      const alpha = 1 / (pas * 1e-7), cx = parC(x), b = sys.second(t, cote);
+      const alpha = 1 / (pas * 1e-5), cx = parC(x), b = sys.second(t, cote);
       for (let i = 0; i < n; i++) b[i] += alpha * cx[i];
       x = avancer(alpha, b, x);
     };
@@ -442,6 +454,8 @@ function temporelle(net, sys, sondes, { duree, pas, regime = "demarrage" }, aver
         }
         inverse = factoriser(M, sys.n);
         if (!inverse) return null;
+        // Un écart qui met plus de 5000 périodes à s'effacer (intégrateur sans fuite) : le régime dépend du départ, il n'est pas unique.
+        for (const j of actifs) { const u = new Float64Array(sys.n); u[j] = 1; if (substituer(inverse, u).some((v) => !(Math.abs(v) < 5000))) return null; }
       }
       avant = d;
       const pasNewton = substituer(inverse, f.x.map((v, i) => v - e.x[i]));
@@ -458,7 +472,14 @@ function temporelle(net, sys, sondes, { duree, pas, regime = "demarrage" }, aver
       etabli = depart !== null;
     }
     const sorties = sondes.map(() => new Float64Array(nb + 1));
-    return { sorties, etabli, ...marcher(depart ?? repos, nb, pas, arrets, sous, (k, x) => sondes.forEach((s, i) => { sorties[i][k] = tension(x, s.noeud - 1); })) };
+    const partir = () => marcher(depart ?? repos, nb, pas, arrets, sous, (k, x) => sondes.forEach((s, i) => { sorties[i][k] = tension(x, s.noeud - 1); }));
+    let r;
+    try { r = partir(); } catch (e) {                         // le régime trouvé ne se laisse pas parcourir : retour au démarrage
+      if (!(e instanceof Echec) || !depart) throw e;
+      depart = null; etabli = false;
+      r = partir();
+    }
+    return { sorties, etabli, ...r };
   };
 
 
