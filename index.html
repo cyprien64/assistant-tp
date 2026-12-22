@@ -1,55 +1,87 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="sombre">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <meta name="format-detection" content="telephone=no">
 <meta name="description" content="Exploiter ses mesures de TP : incertitudes, graphique, ajustement et trame de compte rendu. Tout reste dans le navigateur.">
 <title>Assistant de TP</title>
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#151c24" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#08121b">
+<script src="js/theme.js"></script>
 <link rel="icon" href="icons/icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon180.png">
 <link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="css/structure.css">
 <link rel="stylesheet" href="css/style.css">
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 <a class="evitement" href="#contenu">Aller au contenu</a>
 
-<header class="barre">
-  <a class="barre-titre" href="#accueil">Assistant de TP</a>
-  <nav class="barre-modules" aria-label="Modules">
-    <a href="#accueil" data-module="tp">Mes TP</a>
-    <a href="#labo" data-module="labo">Labo</a>
-  </nav>
-  <span id="etat-enregistrement" class="barre-etat" role="status"></span>
-</header>
+<nav class="rail" aria-label="Rubriques">
+  <a class="rail-marque" href="#accueil"><img src="icons/icone.svg" alt="Assistant de TP"></a>
+  <a class="rail-item" href="#accueil" data-rubrique="accueil"><svg aria-hidden="true"><use href="icons/interface.svg#accueil"/></svg><span>Accueil</span></a>
+  <a class="rail-item" href="#mes-tp" data-rubrique="tp"><svg aria-hidden="true"><use href="icons/interface.svg#tp"/></svg><span>Mes TP</span></a>
+  <a class="rail-item" href="#labo" data-rubrique="labo"><svg aria-hidden="true"><use href="icons/interface.svg#labo"/></svg><span>Labo</span></a>
+  <a class="rail-item" href="#outils" data-rubrique="outils"><svg aria-hidden="true"><use href="icons/interface.svg#outils"/></svg><span>Outils</span></a>
+  <a class="rail-item" href="#aide" data-rubrique="aide"><svg aria-hidden="true"><use href="icons/interface.svg#aide"/></svg><span>Aide</span></a>
+  <button type="button" class="rail-item" data-theme-bouton><svg aria-hidden="true"><use href="icons/interface.svg#theme-sombre"/></svg><span>Sombre</span></button>
+</nav>
+<nav class="barre-bas" aria-label="Rubriques">
+  <a class="rail-item" href="#accueil" data-rubrique="accueil"><svg aria-hidden="true"><use href="icons/interface.svg#accueil"/></svg><span>Accueil</span></a>
+  <a class="rail-item" href="#mes-tp" data-rubrique="tp"><svg aria-hidden="true"><use href="icons/interface.svg#tp"/></svg><span>Mes TP</span></a>
+  <a class="rail-item" href="#labo" data-rubrique="labo"><svg aria-hidden="true"><use href="icons/interface.svg#labo"/></svg><span>Labo</span></a>
+  <a class="rail-item" href="#outils" data-rubrique="outils"><svg aria-hidden="true"><use href="icons/interface.svg#outils"/></svg><span>Outils</span></a>
+  <a class="rail-item" href="#aide" data-rubrique="aide"><svg aria-hidden="true"><use href="icons/interface.svg#aide"/></svg><span>Aide</span></a>
+</nav>
 
 <main id="contenu" tabindex="-1">
   <noscript><p class="message message-erreur">Ce site a besoin de JavaScript pour calculer.</p></noscript>
-  <div id="alerte" class="message" role="alert" hidden></div>
 
   <!-- ACCUEIL -->
-  <section id="accueil" class="ecran" aria-labelledby="accueil-titre">
-    <h1 id="accueil-titre">Mes TP</h1>
+  <section id="accueil" class="page" aria-labelledby="accueil-titre">
+    <div class="page-tete">
+      <h1 id="accueil-titre">Assistant de TP</h1>
+      <button type="button" class="bouton bouton-theme" data-theme-bouton><svg aria-hidden="true"><use href="icons/interface.svg#theme-sombre"/></svg><span>Sombre</span></button>
+    </div>
     <p>De tes mesures à la trame du compte rendu : incertitudes, graphique, ajustement et points suspects.</p>
     <div class="actions">
-      <button type="button" class="bouton bouton-principal" id="nouveau-tp">Nouveau TP</button>
+      <button type="button" class="bouton bouton-principal" data-action="nouveau-tp">Nouveau TP</button>
       <button type="button" class="bouton" id="essayer-exemple">Essayer avec un exemple fictif</button>
+      <a class="bouton" href="#labo">Ouvrir le Labo</a>
+    </div>
+  </section>
+
+  <!-- MES TP -->
+  <section id="mes-tp" class="page" aria-labelledby="mes-tp-titre" hidden>
+    <div class="page-tete"><h1 id="mes-tp-titre">Mes TP</h1></div>
+    <div class="actions">
+      <button type="button" class="bouton bouton-principal" id="nouveau-tp" data-action="nouveau-tp">Nouveau TP</button>
       <label class="bouton">Ouvrir une sauvegarde
         <input type="file" id="importer-json" class="fichier-cache" accept=".json,application/json"></label>
     </div>
-    <p id="accueil-vide" class="vide" hidden>Aucun TP pour l'instant. Commence par l'exemple fictif pour voir le résultat en un geste.</p>
+    <p id="accueil-vide" class="vide" hidden>Aucun TP pour l'instant. Crée-en un, ou essaie l'exemple fictif depuis l'accueil.</p>
     <ul id="liste-tp" class="liste"></ul>
     <p class="aide">Tes mesures et tes photos restent dans ce navigateur, rien n'est envoyé. Safari peut effacer les données d'un site que tu n'ouvres plus : garde une sauvegarde des TP importants. Les photos n'y sont pas incluses.</p>
   </section>
 
+  <!-- OUTILS (lot 3) -->
+  <section id="outils" class="page" aria-labelledby="outils-titre" hidden>
+    <div class="page-tete"><h1 id="outils-titre">Outils rapides</h1></div>
+    <p class="vide">Les calculettes arrivent dans le lot 3 de la refonte.</p>
+  </section>
+
+  <!-- AIDE (lot 3) -->
+  <section id="aide" class="page" aria-labelledby="aide-titre" hidden>
+    <div class="page-tete"><h1 id="aide-titre">Aide</h1></div>
+    <p class="vide">Le guide arrive dans le lot 3 de la refonte.</p>
+  </section>
+
   <!-- ASSISTANT -->
-  <div id="tp" class="ecran" hidden>
+  <div id="tp" class="page" hidden>
     <div class="tp-entete">
       <h1 id="tp-titre-affiche" class="visuellement-cache">TP</h1>
       <label class="champ champ-titre">Titre du TP
@@ -57,7 +89,7 @@
       <label class="champ">Date
         <input type="date" id="tp-date"></label>
       <button type="button" class="bouton" id="exporter-json" aria-describedby="aide-sauvegarde">Sauvegarder dans un fichier</button>
-      <p id="aide-sauvegarde" class="aide">Sans les photos, qui restent dans ce navigateur.</p>
+      <p id="aide-sauvegarde" class="aide"><span id="etat-enregistrement" role="status"></span> Sans les photos, qui restent dans ce navigateur.</p>
     </div>
     <p id="tp-fictif" class="message message-attention" hidden>Exemple fictif : ces mesures sont inventées pour la démonstration.</p>
 
@@ -195,7 +227,7 @@
   </div>
 
   <!-- LABO -->
-  <section id="labo" class="ecran" aria-labelledby="labo-titre" hidden>
+  <section id="labo" class="page" aria-labelledby="labo-titre" hidden>
     <h1 id="labo-titre">Labo</h1>
     <p>Construis un montage, simule-le, puis compare la courbe à tes mesures.</p>
     <div class="carte labo-choix">
@@ -242,6 +274,7 @@
     </details>
   </section>
 </main>
+<div id="alerte" class="notification message" role="alert" hidden></div>
 
 <!-- Réglages d'une colonne -->
 <dialog id="dialogue-colonne" aria-labelledby="colonne-titre">
