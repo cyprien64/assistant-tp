@@ -313,6 +313,7 @@ tableau.addEventListener("focusin", (ev) => { if (ev.target.matches("input")) ca
 tableau.addEventListener("input", (ev) => lireCase(ev.target));
 tableau.addEventListener("keydown", (ev) => {
   if (!ev.target.matches("input")) return;
+  if (ev.key === "Tab") { tabuler(ev); return; }
   const { ligne, colonne } = ev.target.dataset;
   const pas = { Enter: 1, ArrowDown: 1, ArrowUp: -1 }[ev.key];
   if (!pas) return;
@@ -324,8 +325,41 @@ tableau.addEventListener("paste", (ev) => {
   const texte = ev.clipboardData?.getData("text/plain") ?? "";
   if (!/[\t\n;]/.test(texte.trim())) return;
   ev.preventDefault();
-  proposerImport(texte);
+  collerDansCases(ev.target, texte);
 });
+
+/** Tab va de case en case sans passer par « Supprimer la ligne ». Sur une dernière ligne vide, il sort du tableau. */
+function tabuler(ev) {
+  const cases = [...tableau.querySelectorAll("input")];
+  const i = cases.indexOf(ev.target), ligne = Number(ev.target.dataset.ligne);
+  let suivante = cases[i + (ev.shiftKey ? -1 : 1)];
+  if (!suivante && !ev.shiftKey && tp.lignes[ligne].some((v) => v !== null)) {
+    ajouterLigne();
+    suivante = tableau.querySelector(`input[data-ligne="${ligne + 1}"]`);
+  }
+  if (!suivante) return;
+  ev.preventDefault();
+  suivante.focus();
+  suivante.select();
+}
+
+/** Des nombres copiés d'un tableur remplissent le tableau à partir de la case choisie. Tout autre texte passe par l'import. */
+async function collerDansCases(champ, texte) {
+  const bloc = texte.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n").map((l) => l.split("\t").map(lireNombre));
+  const l0 = Number(champ.dataset?.ligne), c0 = Number(champ.dataset?.colonne), largeur = Math.max(...bloc.map((l) => l.length));
+  const cibles = tp.colonnes.slice(c0, c0 + largeur);
+  if (!champ.matches("input") || bloc.flat().some(Number.isNaN) || cibles.length < largeur || cibles.some((c) => c.formule !== null)) {
+    proposerImport(texte);
+    return;
+  }
+  const remplace = bloc.some((l, i) => l.some((v, j) => { const avant = tp.lignes[l0 + i]?.[c0 + j] ?? null; return avant !== null && avant !== v; }));
+  if (remplace && !await confirmer(T.confirmerCollage, T.remplacer)) return;
+  while (tp.lignes.length < l0 + bloc.length) tp.lignes.push(tp.colonnes.map(() => null));
+  bloc.forEach((l, i) => l.forEach((v, j) => { tp.lignes[l0 + i][c0 + j] = v; }));
+  modifie();
+  afficherMesures();
+  viserCase(l0 + bloc.length - 1, c0);
+}
 
 function viserCase(i, j) {
   const c = tableau.querySelector(`input[data-ligne="${i}"][data-colonne="${j}"]`);
