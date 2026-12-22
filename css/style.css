@@ -243,6 +243,7 @@ div.g-infobulle { position: absolute; z-index: 5; padding: 8px 10px; border-radi
 .s-mesure { fill: var(--lien); stroke: none; font-family: var(--chiffres); font-weight: 700; font-variant-numeric: tabular-nums; }   /* lu au multimètre, pas réglé par l'utilisateur */
 .s-selection { fill: var(--lien); fill-opacity: .14; stroke: var(--lien); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .s-composant.s-selection, .s-fil.s-selection { fill: none; stroke-width: 3; stroke-dasharray: none; }
+.s-sonde.s-selection, .plan .s-sonde.s-selection { fill: var(--voie, var(--serie)); fill-opacity: 1; stroke: var(--lien); stroke-width: 4; stroke-dasharray: none; }      /* couleur de la voie et nom pleins, anneau ambre */
 .s-erreur { fill: var(--erreur); fill-opacity: .1; stroke: var(--erreur); stroke-width: 2; stroke-dasharray: 3 3; }
 .s-composant.s-erreur, .s-fil.s-erreur { fill: none; stroke-width: 3; }
 
