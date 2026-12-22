@@ -1,7 +1,7 @@
 // Écran et événements du Labo. La simulation est dans circuit.js et simulateur.js, les mesures dans instruments.js, le dessin dans schema.js.
 import { superposer, MONTAGES, PARAMS_DEFAUT, bornesDe, surFil, lireValeur, ecrireValeur, reglageTemps, reglageBode, voieDe, serieE } from "./circuit.js";
 import { creerSimulateur } from "./simulateur.js";
-import { mesurerSignal, dephasage, mesurerBode, lireCourbe } from "./instruments.js";
+import { mesurerSignal, dephasage, mesurerBode, lireCourbe, calibreAuto, calibreVoisin } from "./instruments.js";
 import { PAS, ajusterVue, zoomerVue, deplacerVue, dessinerSchema, actualiserValeurs, composantSous } from "./schema.js";
 import { calculerTableau } from "./calcul.js";
 import { dessiner, actualiser, versPNG } from "./graphique.js";
@@ -27,6 +27,7 @@ let tps = [];
 let pret = false;
 let onglet = "temporelle";
 let enGlissiere = false;      // la durée automatique attend la fin du geste, pour que l'on voie la courbe bouger
+let calibreY = { valeur: 1, fixe: false };   // volts par division
 let zones = { temps: {}, bode: null };   // parties visibles des graphiques, après un zoom
 let curseurs = { temps: null, bode: null };
 let sondeLue = null;          // courbe mesurée dans l'onglet Bode
@@ -104,7 +105,7 @@ function installer(m) {
   // Sur Mac, un composant réglable est déjà choisi. Sur iPhone, les glissières sont dans la feuille.
   selection = grandEcran() ? montage.composants.find((c) => PRINCIPAL[c.type])?.id ?? null : null;
   passe = []; futur = []; departFil = null; outil = "choisir"; resultat = {}; fautifs = [];
-  curseurs = { temps: null, bode: null }; zones = { temps: {}, bode: null }; sondeLue = null;
+  curseurs = { temps: null, bode: null }; zones = { temps: {}, bode: null }; sondeLue = null; calibreY = { valeur: 1, fixe: false };
   $("labo-nom").value = montage.titre ?? "";
   reglerAuto();
   vueManuelle = false;
@@ -124,7 +125,7 @@ function icone(id, fichier = "composants") {
 function preparer() {
   $("labo-outils").replaceChildren(
     el("button", { type: "button", classe: "bouton", id: "labo-ajouter", "aria-expanded": "false", "aria-controls": "labo-composants", onclick: () => montrerPalette($("labo-ajouter").getAttribute("aria-expanded") !== "true") }, icone("plus", "interface"), el("span", {}, L.ajouter)),
-    ...OUTILS.map(([id, nom]) => el("button", { type: "button", classe: "bouton", "data-outil": id, onclick: () => actionner(id) }, icone(id === "sonde" ? "sonde" : `outil-${id}`), el("span", {}, nom))));
+    ...OUTILS.map(([id, nom]) => el("button", { type: "button", classe: "bouton", "data-outil": id, onclick: () => { if (performance.now() - finPose > 80) actionner(id); }, onpointerdown: id === "sonde" ? (ev) => prendre(ev, "sonde") : null }, icone(id === "sonde" ? "sonde" : `outil-${id}`), el("span", {}, nom))));
   $("labo-composants").replaceChildren(...Object.entries(COMPOSANTS).map(([type, c]) => el("button", {
     type: "button", classe: "touche", "data-outil": `poser:${type}`, title: c.nom,
     onclick: () => { if (performance.now() - finPose > 80) actionner(`poser:${type}`); },
@@ -141,14 +142,34 @@ function preparer() {
     afficherInstrument();
     simuler();
   });
+  // Toucher un onglet de la feuille repliée la relève : on veut voir l'instrument.
+  $("labo-onglets").addEventListener("click", () => {
+    if (grandEcran() || instruments.dataset.hauteur !== "poignee") return;
+    montrerPalette(false);
+    if (instruments.dataset.hauteur === "poignee") poserHauteur("mi");
+  });
   new ResizeObserver(() => recentrer(true)).observe(svg);
-  surBascule(() => { montrerPalette(false); recentrer(); });
+  placerMessages();
+  surBascule(() => { montrerPalette(false); placerMessages(); recentrer(); });
   document.addEventListener("themechange", () => afficherInstrument());
 }
 
+/** Les messages sont sur le schéma ; sur téléphone, dans la feuille, pour ne pas cacher un petit montage. */
+function placerMessages() {
+  if (grandEcran()) document.querySelector(".labo-annonces").prepend($("labo-messages"));
+  else $("instrument-vide").before($("labo-messages"));
+}
+
+let hauteurAvant = null;
 function montrerPalette(ouverte) {
   $("labo-ajouter").setAttribute("aria-expanded", String(ouverte));
   document.querySelector(".palette").dataset.ouverte = String(ouverte);
+  if (grandEcran() || !montage) return;
+  // Sur téléphone, les instruments se replient le temps de construire, puis reviennent.
+  if (ouverte && !hauteurAvant) { hauteurAvant = $("panneau-instruments").dataset.hauteur; poserHauteur("poignee"); }
+  else if (!ouverte && hauteurAvant) {
+    if (vueManuelle === "pose") vueManuelle = false;   // construction finie : tout le montage revient à l'écran
+    const h = hauteurAvant; hauteurAvant = null; if ($("panneau-instruments").dataset.hauteur === "poignee") poserHauteur(h); }
 }
 
 // ---------- Montages enregistrés et modèles ----------
@@ -216,7 +237,7 @@ function zoneLibre() {
     const replie = $("panneau-instruments").dataset.replie === "true";
     return { gauche: p.right - r.left + 8, haut: t.bottom - r.top + 8, droite: (replie ? r.right - 24 : i.left - 8) - r.left, bas: r.height - 24 };
   }
-  const couvert = { poignee: 76, mi: r.height * 0.5, plein: r.height * 0.5 }[$("panneau-instruments").dataset.hauteur] ?? 0;   // hauteur d'arrivée, pas celle de l'animation
+  const couvert = { poignee: 88, mi: r.height * 0.5, plein: r.height * 0.5 }[$("panneau-instruments").dataset.hauteur] ?? 0;   // hauteur d'arrivée, pas celle de l'animation
   const haut = $("panneau-choix").hidden ? p : $("panneau-choix").getBoundingClientRect();   // le composant choisi prend la place de la palette
   return { gauche: 8, haut: haut.bottom - r.top + 4, droite: r.width - 8, bas: r.height - couvert - 8 };
 }
@@ -370,9 +391,10 @@ function poser(type, px, py) {
     if (d < dmin) { dmin = d; mieux = { x: q.x - b.x, y: q.y - b.y }; }
   }
   if (mieux) { c.x += mieux.x; c.y += mieux.y; }
+  vueManuelle ||= "pose";   // la grille ne bouge pas pendant qu'on construit
   memoriser();
   montage.composants.push(c);
-  selection = c.id;
+  selection = grandEcran() ? c.id : null;   // sur téléphone, la palette reste là pour le composant suivant
   outil = "choisir";
   change();
 }
@@ -388,11 +410,11 @@ function nomPropose(p) {
   return base + n;
 }
 
-function poserSonde(p) {
+function poserSonde(p, choisir = true) {
   memoriser();
   const id = idLibre("S");
   montage.sondes.push({ id, nom: nomPropose(p), x: p.x, y: p.y });
-  selection = id;
+  selection = choisir ? id : null;
   outil = "choisir";
   change();
 }
@@ -563,7 +585,7 @@ function prendre(ev, type) {
   bouton.setPointerCapture(ev.pointerId);
   const suivre = (e) => {
     if (!fantome && Math.hypot(e.clientX - x0, e.clientY - y0) < 8) return;
-    if (!fantome) { fantome = el("div", { classe: "fantome" }, icone(type === "sourceTension" ? "sourceTension-sinus" : type)); document.body.append(fantome); if (!grandEcran()) montrerPalette(false); }
+    if (!fantome) { fantome = el("div", { classe: "fantome" }, icone(type === "sourceTension" ? "sourceTension-sinus" : type)); document.body.append(fantome); }
     fantome.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   };
   const lacher = (e) => {
@@ -573,7 +595,7 @@ function prendre(ev, type) {
     finPose = performance.now();
     if (e.type === "pointercancel" || document.elementFromPoint(e.clientX, e.clientY)?.closest("#svg-schema") !== svg) return;
     const p = versGrille(e);
-    poser(type, p.x, p.y);
+    if (type === "sonde") poserSonde(accrocher(p), grandEcran()); else poser(type, p.x, p.y);
   };
   const ecoutes = [["pointermove", suivre], ["pointerup", lacher], ["pointercancel", lacher]];
   for (const [n, f] of ecoutes) bouton.addEventListener(n, f);
@@ -761,7 +783,7 @@ const simulateur = creerSimulateur({
     const avant = fautifs.join();
     fautifs = erreurs.flatMap((e) => e.composants ?? []);
     $("labo-messages").replaceChildren(
-      ...erreurs.map((e) => el("p", { classe: "message message-erreur", role: "alert" }, e.message)),
+      ...erreurs.map((e) => el("p", { classe: `message ${e.code === "AUCUNE_SONDE" ? "message-attention" : "message-erreur"}`, role: "alert" }, e.message)),
       ...(erreurs.length ? [] : avertissements.map((e) => el("p", { classe: "message message-attention" }, e.message))));
     if (avant !== fautifs.join() || surSchema) { if (!geste) tracerSchema(); }
     afficherInstrument();
@@ -776,8 +798,8 @@ function analyseActive() {
 const simulationDe = (grandeur) => resultat[grandeur === "tension" ? "temporelle" : "frequentielle"];
 
 function simuler() {
-  const { duree, pas, fMin, fMax, pointsParDecade } = montage.analyse, type = analyseActive();
-  simulateur.demander(montage, { repos: true, temporelle: type === "temporelle" ? { duree, pas } : null, frequentielle: type === "frequentielle" ? { fMin, fMax, pointsParDecade } : null });
+  const { duree, pas, regime, fMin, fMax, pointsParDecade } = montage.analyse, type = analyseActive();
+  simulateur.demander(montage, { repos: true, temporelle: type === "temporelle" ? { duree, pas, regime } : null, frequentielle: type === "frequentielle" ? { fMin, fMax, pointsParDecade } : null });
 }
 
 function reglerAuto() {
@@ -790,9 +812,9 @@ function reglerAuto() {
 // ---------- Instruments ----------
 
 /** 4,7 kΩ -> un grand nombre et une petite unité. Ce qui n'est pas mesurable est écrit en toutes lettres. */
-function chiffre(nom, x, unite, voie = null) {
+function chiffre(nom, x, unite, voie = null, transitoire = false) {
   const classe = voie ? `chiffre voie-${voie}` : "chiffre", titre = el("span", { classe: "chiffre-nom" }, nom);
-  if (!Number.isFinite(x)) return el("div", { classe }, titre, el("span", { classe: "chiffre-absent" }, L.nonMesurable));
+  if (!Number.isFinite(x)) return el("div", { classe }, titre, el("span", { classe: "chiffre-absent" }, transitoire ? L.transitoire : L.nonMesurable));
   const texte = unite === "dB" ? `${ecrireNombre(Math.round(x * 100) / 100 + 0)} dB` : unite === "°" || unite === "dB/déc" ? `${ecrireNombre(Math.round(x * 10) / 10 + 0)} ${unite}` : ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(3)), unite);
   const k = texte.search(/[\s\u00a0\u202f][^\s\u00a0\u202f]*$/);
   return el("div", { classe }, titre, el("span", { classe: "chiffre-valeur" }, k < 0 ? texte : texte.slice(0, k)), k < 0 ? null : el("span", { classe: "chiffre-unite" }, texte.slice(k + 1)));
@@ -834,7 +856,9 @@ function afficherGlissieres() {
     const cles = c.type === "sourceTension" ? (c.params.forme === "continue" ? ["amplitude"] : ["frequence", "amplitude"]) : [PRINCIPAL[c.type]].filter(Boolean);
     if (c.id !== selection) for (const cle of cles) l.push([c, COMPOSANTS[c.type].champs.find(([k]) => k === cle)]);
   }
-  zone.hidden = onglet === "repos" ? false : !l.length;
+  zone.hidden = !l.length || (onglet === "mesures" && !montage.mesures);
+  const panneau = $(`instrument-${onglet}`), suite = panneau.querySelector(".instrument-commandes");
+  if (zone.parentElement !== panneau) panneau.insertBefore(zone, suite);   // juste sous la courbe qu'elles font bouger
   const cle = [montage.id, passe.length, futur.length, ...l.map(([c, [k]]) => `${c.id}${k}${c.params[k]}`)].join();
   if (cle === glissieresPour || zone.contains(document.activeElement) && document.activeElement.matches("input") && glissieresPour.startsWith(montage.id)) return;
   glissieresPour = cle;
@@ -845,7 +869,12 @@ function afficherGlissieres() {
 
 function afficherTemps() {
   const r = resultat.temporelle, l = voies(r, "valeurs"), c = curseurs.temps;
+  const crete = Math.max(...l.map((v) => v.valeurs.reduce((m, x) => Math.max(m, Math.abs(x)), 0)), ...mesuresSuperposees("tension").map((p) => Math.abs(p.y)), 0);
+  // Sensibilité automatique : pendant une glissière, elle ne change que si la courbe sort de l'écran.
+  if (!calibreY.fixe && (!enGlissiere || crete > 4 * calibreY.valeur)) calibreY.valeur = calibreAuto(2 * crete * 1.02) ?? 1;
+  const cy = calibreY.valeur, a = montage.analyse;
   tracer($("svg-temps"), {
+    zoneX: [0, a.duree], pasX: a.duree / 10, zoneY: [-4 * cy, 4 * cy], pasY: cy,
     series: l, points: mesuresSuperposees("tension"), titreX: L.temps, uniteX: "s", titreY: L.tension, uniteY: "V", ...zones.temps,
     surZone: (z) => { zones.temps = z ?? {}; afficherTemps(); },
     curseurs: c ? [{ id: "A", nom: "A", x: c.A }, { id: "B", nom: "B", x: c.B }] : [], surCurseur: (id, x) => { c[id] = x; ecrireTemps(l); },
@@ -864,41 +893,41 @@ function ecrireTemps(l) {
   } else {
     const m = l.map((v) => mesurerSignal(axe, v.valeurs));
     cases = [...l.map((v, k) => chiffre(`${v.nom} ${L.cac}`, m[k].cac, "V", v.voie)),
-      ...(l.length > 1 ? l.slice(1).map((v) => chiffre(L.dephasage(v.nom, l[0].nom), dephasage(axe, l[0].valeurs, v.valeurs).degres, "°", v.voie)) : []),
+      ...(l.length > 1 ? l.slice(1).map((v, k) => chiffre(L.dephasage(v.nom, l[0].nom), dephasage(axe, l[0].valeurs, v.valeurs).degres, "°", v.voie, m[k + 1].etabli === false)) : []),
       ...l.map((v, k) => chiffre(`${v.nom} ${L.efficace}`, m[k].efficace, "V", v.voie)),
-      l.length ? chiffre(L.freq, m[0].frequence, "Hz") : null].filter(Boolean);
+      l.length ? chiffre(L.freq, m[0].frequence, "Hz", null, m[0].etabli === false) : null].filter(Boolean);
   }
   $("mesures-temps").replaceChildren(...cases);
   $("note-temps").textContent = series.length > 3 ? L.sondesEnPlus : "";
 }
 
-/** Durée voisine dans la suite 1, 2, 5, comme la base de temps d'un oscilloscope. */
-export function dureeVoisine(duree, sens) {
-  const d = Math.floor(Math.log10(duree));
-  const suite = [d - 1, d, d + 1].flatMap((e) => [1, 2, 5].map((m) => Number(`${m}e${e}`)));
-  return sens > 0 ? suite.find((v) => v > duree * 1.001) : suite.findLast((v) => v < duree * 0.999);
-}
-console.assert(dureeVoisine(0.003, 1) === 0.005 && dureeVoisine(0.003, -1) === 0.002 && dureeVoisine(0.001, -1) === 0.0005, "base de temps 1, 2, 5");
-
 let reglagesFaits = { temps: "", bode: "" };
 function reglagesTemps() {
-  const a = montage.analyse, cle = [montage.id, a.duree, a.pas, a.autoTemps, Boolean(curseurs.temps)].join();
+  const a = montage.analyse, cle = [montage.id, a.duree, a.pas, a.autoTemps, a.regime, calibreY.valeur, calibreY.fixe, Boolean(curseurs.temps)].join();
   if (cle === reglagesFaits.temps) return;
-  const actif = $("reglages-temps").contains(document.activeElement) && document.activeElement.matches("input");
+  const zone = $("reglages-temps");
+  if (zone.contains(document.activeElement) && document.activeElement.matches("input")) return;   // ne coupe pas une saisie
   reglagesFaits.temps = cle;
-  if (actif) return;
   const changer = (n) => { zones.temps = {}; Object.assign(a, n); aSauver(); simuler(); };
-  const ouvert = $("reglages-temps").querySelector("details")?.open;
-  $("reglages-temps").replaceChildren(
-    el("div", { classe: "segment base-de-temps", role: "group", "aria-label": L.baseDeTemps },
-      el("button", { type: "button", "aria-label": L.plusCourt, onclick: () => changer({ ...reglageTemps(montage, dureeVoisine(a.duree, -1)), autoTemps: 0 }) }, "−"),
-      el("output", {}, ecrireValeur(Number(a.duree.toPrecision(3)), "s")),
-      el("button", { type: "button", "aria-label": L.plusLong, onclick: () => changer({ ...reglageTemps(montage, dureeVoisine(a.duree, 1)), autoTemps: 0 }) }, "+"),
-      el("button", { type: "button", "aria-pressed": String(Boolean(a.autoTemps)), onclick: () => { a.autoTemps = 1; reglerAuto(); changer({}); } }, L.auto)),
-    bouton(L.curseurs, () => { curseurs.temps = curseurs.temps ? null : { A: a.duree * 0.6, B: a.duree * 0.8 }; afficherTemps(); }, { "aria-pressed": String(Boolean(curseurs.temps)) }),
+  const duree = (sens) => () => { const c = calibreVoisin(a.duree / 10, sens); changer({ ...reglageTemps(montage, 10 * c), regime: a.regime, autoTemps: 0 }); };
+  const tension = (sens) => () => { zones.temps = {}; calibreY = { valeur: calibreVoisin(calibreY.valeur, sens), fixe: true }; afficherTemps(); };
+  // Bouton par bouton, comme sur un appareil : moins, valeur par division, plus, auto.
+  const molette = (nom, valeur, moins, plus, auto, surAuto) => el("div", { classe: "segment", role: "group", "aria-label": nom },
+    el("button", { type: "button", "aria-label": `${nom} : diminuer`, onclick: moins }, "−"), el("output", {}, valeur),
+    el("button", { type: "button", "aria-label": `${nom} : augmenter`, onclick: plus }, "+"),
+    el("button", { type: "button", "aria-pressed": String(auto), "aria-label": `${nom} automatique`, onclick: surAuto }, L.auto));
+  const parDivision = (x, unite) => `${ecrireValeur(Number(x.toPrecision(3)), unite)}/div`;
+  const ouvert = zone.querySelector("details")?.open;
+  zone.replaceChildren(
+    molette(L.baseDeTemps, parDivision(a.duree / 10, "s"), duree(-1), duree(1), Boolean(a.autoTemps), () => { a.autoTemps = 1; reglerAuto(); changer({}); }),
+    molette(L.sensibilite, parDivision(calibreY.valeur, "V"), tension(-1), tension(1), !calibreY.fixe, () => { calibreY.fixe = false; zones.temps = {}; afficherTemps(); }),
+    el("div", { classe: "segment", role: "group", "aria-label": L.regime }, Object.entries(L.regimes).map(([id, nom]) => el("button", {
+      type: "button", "aria-pressed": String((a.regime ?? "demarrage") === id), onclick: () => changer({ regime: id, autoTemps: 0 }),
+    }, nom))),
+    bouton(L.curseurs, () => { curseurs.temps = curseurs.temps ? null : { A: a.duree * 0.3, B: a.duree * 0.6 }; afficherTemps(); }, { "aria-pressed": String(Boolean(curseurs.temps)) }),
     ...barreExport($("svg-temps"), "oscilloscope"),
     el("details", { open: ouvert }, el("summary", {}, L.avance),
-      champValeur(L.baseDeTemps, "s", a.duree, (duree) => { if (duree > 0) changer({ ...reglageTemps(montage, duree), autoTemps: 0 }); }),
+      champValeur(L.duree, "s", a.duree, (d) => { if (d > 0) changer({ ...reglageTemps(montage, d), regime: a.regime, autoTemps: 0 }); }),
       champValeur(L.pasDeCalcul, "s", a.pas, (pas) => { if (pas > 0) changer({ pas, autoTemps: 0 }); })));
 }
 
@@ -907,7 +936,7 @@ function reglagesTemps() {
 function afficherBode() {
   const r = resultat.frequentielle, gains = voies(r, "gainDB"), phases = voies(r, "phase");
   if (!gains.some((v) => v.sondeId === sondeLue)) sondeLue = gains.at(-1)?.sondeId ?? null;
-  const c = curseurs.bode === null ? [] : [{ id: "f", nom: "", x: curseurs.bode }];
+  const c = curseurs.bode === null ? [] : [{ id: "f", nom: "f", x: curseurs.bode }];
   const commun = { titreX: L.frequence, uniteX: "Hz", logX: true, zoneX: zones.bode, surZone: (z) => { zones.bode = z?.zoneX ?? null; afficherBode(); }, curseurs: c, surCurseur: (_, x) => { curseurs.bode = x; ecrireBode(gains); } };
   tracer($("svg-gain"), { ...commun, series: gains, points: mesuresSuperposees("gainDB"), titreY: L.gain, uniteY: "dB" });
   tracer($("svg-phase"), { ...commun, series: phases, points: mesuresSuperposees("phase"), titreY: L.phase, uniteY: "°" });
@@ -968,14 +997,15 @@ function champValeur(nom, unite, valeur, ecrire) {
 
 function afficherRepos() {
   const r = resultat.repos;
-  const cellule = (x, unite) => el("td", {}, Number.isFinite(x) ? ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(3)), unite) : L.nonMesurable);
+  const cellule = (x, unite) => el("td", {}, Number.isFinite(x) ? ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(3)), unite) : "–");
   const tableau = (entetes, lignes) => el("div", { classe: "tableau" }, el("table", {}, el("thead", {}, el("tr", {}, entetes.map((t) => el("th", { scope: "col" }, t)))), el("tbody", {}, lignes)));
   const nomme = (n) => montage.sondes.find((s) => s.x === n.x && s.y === n.y)?.nom;
-  $("instrument-repos").replaceChildren(
+  $("contenu-repos").replaceChildren(...[
     el("label", { classe: "case" }, el("input", { type: "checkbox", checked: surSchema, onchange: (ev) => { surSchema = ev.target.checked; tracerSchema(); } }), L.surSchema),
     tableau([L.composant, L.tensionCourte, L.courant, L.puissance], r.composants.map((c) => el("tr", {}, el("th", { scope: "row" }, c.id), cellule(c.tension, "V"), cellule(c.courant, "A"), cellule(c.puissance, "W")))),
     tableau([L.noeud, L.tensionCourte], r.noeuds.map((n) => el("tr", {}, el("th", { scope: "row" }, n.masse ? L.masse : nomme(n) ?? `N${n.id}`), cellule(n.tension, "V")))),
-    el("p", { classe: "aide" }, L.reposAide));
+    montage.composants.some((c) => c.type === "sourceTension" && c.params.forme !== "continue") ? el("p", { classe: "message" }, L.reposAlternatif) : null,
+    el("p", { classe: "aide" }, L.reposAide)].filter(Boolean));
 }
 
 // Envoi vers un TP : au plus 40 points par courbe, dans des colonnes nommées « simulé ».

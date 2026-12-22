@@ -21,7 +21,7 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
 .onglet { flex: 1 0 auto; min-height: 44px; }
 .feuille { z-index: 20; inset: auto 0 0; }
 .feuille-poignee { flex: none; display: block; width: 100%; height: 28px; touch-action: none; }
-.feuille[data-hauteur="poignee"] { height: 76px; }
+.feuille[data-hauteur="poignee"] { height: 88px; }
 .feuille[data-hauteur="mi"] { height: 50%; }
 .feuille[data-hauteur="plein"] { height: calc(100% - 8px); }
 
@@ -51,18 +51,21 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
 #labo .labo-etat:empty { display: none; }
 #labo .palette { top: 68px; left: 8px; right: 8px; padding: 6px; }
 #labo .palette-outils { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0; padding: 0; overflow: visible; }
-#labo .palette-composants { display: none; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 0; padding: 0; }
+#labo .palette-composants { display: none; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 6px 0 0; padding: 0; }
 #labo .palette[data-ouverte="true"] .palette-composants { display: grid; }
 #labo .palette .bouton { min-width: 0; min-height: 48px; flex-direction: column; gap: 2px; }
-#labo .palette .touche { min-width: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+#labo .palette :is(.touche, [data-outil="sonde"]) { min-width: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 #labo .bouton > svg { flex: none; width: 22px; height: 22px; }
 #labo .labo-annonces { position: absolute; z-index: 9; top: 140px; left: 12px; right: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+#labo .palette[data-ouverte="true"] ~ .labo-annonces { top: 290px; }
 #labo .labo-annonces p { max-width: 520px; margin: 0; }
 #labo-messages { display: grid; gap: 8px; }
+#labo-messages:not(:empty) { margin-bottom: 10px; }
 #labo .labo-vue { display: none; }
+#instrument-repos :is(th, td) { padding-inline: 8px; }
 #labo .reglages { z-index: 15; top: 68px; left: 8px; right: 8px; max-height: 48%; }
 #labo:has(.reglages:not([hidden])) .palette { visibility: hidden; }
-#labo .reglages .panneau-tete { min-height: 48px; padding-block: 2px 0; }
+#labo .reglages .panneau-tete { gap: 0; min-height: 48px; padding-block: 2px 0; }
 #labo .reglages .panneau-corps { padding-bottom: 6px; }
 #labo .glissiere { grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 0 4px; }
 #labo .glissiere-valeur { display: flex; align-items: center; gap: 4px; }
@@ -79,12 +82,14 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
 #ecran-comparaison svg { flex: none; height: 240px; }
 #labo .chiffre-absent { font-size: 14px; font-weight: 600; }
 #note-temps:empty { display: none; }
-#voies-bode { margin-bottom: 8px; }
-#labo .labo-glissieres { margin-top: 10px; }
+#voies-bode { order: 1; margin: 0 0 10px; }
+#labo .instrument-commandes { order: 2; }
+#labo .chiffres { margin-bottom: 10px; }
+#labo .labo-glissieres { order: 1; margin-bottom: 8px; }
 #labo .glissiere-courte { grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
 #labo .panneau-corps > [role="tabpanel"] { flex: 1 0 auto; min-height: 0; }
 #labo .instrument-commandes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-#labo .instrument-commandes .segment { flex-basis: 100%; margin: 0; }
+#labo .instrument-commandes .segment { flex: 1 1 210px; margin: 0; }
 #labo .instrument-commandes details { flex-basis: 100%; }
 .dialogue-large { width: min(1000px, calc(100vw - 24px)); }
 .page-tete > h2 { flex: 1; margin: 0; }
@@ -105,6 +110,7 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
   #labo .feuille [data-replier] { display: grid; }
   #labo .feuille[data-replie="true"] { width: auto; }
   #labo .instrument { min-height: 250px; }
+  #voies-bode { order: 0; }
   #instrument-frequentielle .instrument { min-height: 190px; }
   #labo .labo-glissieres { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 }
