@@ -60,9 +60,8 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
 #labo .labo-annonces p { max-width: 520px; margin: 0; }
 #labo-messages { display: grid; gap: 8px; }
 #labo .labo-vue { display: none; }
-#labo .reglages { z-index: 15; left: 8px; right: 8px; bottom: calc(50% + 8px); max-height: 45%; }
-#labo:has(.feuille[data-hauteur="poignee"]) .reglages { bottom: 84px; }
-#labo:has(.feuille[data-hauteur="plein"]) .reglages { display: none; }
+#labo .reglages { z-index: 15; top: 68px; left: 8px; right: 8px; max-height: 48%; }
+#labo:has(.reglages:not([hidden])) .palette { visibility: hidden; }
 #labo .reglages .panneau-tete { min-height: 48px; padding-block: 2px 0; }
 #labo .reglages .panneau-corps { padding-bottom: 6px; }
 #labo .glissiere { grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 0 4px; }
@@ -76,10 +75,14 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
 #labo .feuille .panneau-tete { padding: 0 4px 0 0; }
 #labo .feuille .panneau-tete .onglets { flex: 1; min-width: 0; margin: 0 8px 8px; }
 #labo .feuille [data-replier] { display: none; }
-#svg-temps, #svg-comparaison { height: 210px; }
-#svg-gain { height: 190px; }
-#svg-phase { height: 170px; }
-#labo .mesures-voie h3 { grid-column: 1 / -1; margin: 0; font-size: 15px; }
+#ecran-comparaison { flex: none; }
+#ecran-comparaison svg { flex: none; height: 240px; }
+#labo .chiffre-absent { font-size: 14px; font-weight: 600; }
+#note-temps:empty { display: none; }
+#voies-bode { margin-bottom: 8px; }
+#labo .labo-glissieres { margin-top: 10px; }
+#labo .glissiere-courte { grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
+#labo .panneau-corps > [role="tabpanel"] { flex: 1 0 auto; min-height: 0; }
 #labo .instrument-commandes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #labo .instrument-commandes .segment { flex-basis: 100%; margin: 0; }
 #labo .instrument-commandes details { flex-basis: 100%; }
@@ -95,14 +98,13 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
   #labo-ajouter { display: none; }
   #labo .labo-annonces { top: 84px; left: calc(var(--rail) + 214px); right: calc(var(--instruments) + 24px); }
   #labo .labo-vue { display: flex; flex-direction: row; left: calc(var(--rail) + 214px); bottom: 12px; border-radius: 16px; }
-  #labo .reglages { left: auto; right: calc(var(--instruments) + 24px); bottom: 12px; width: 340px; max-height: calc(100% - 100px); }
-  #labo:has(.feuille[data-hauteur]) .reglages { bottom: 12px; }
-  #labo:has(.feuille[data-hauteur="plein"]) .reglages { display: flex; }
+  #labo:has(.reglages:not([hidden])) .palette { visibility: visible; }
+  #labo .reglages { top: auto; left: auto; right: calc(var(--instruments) + 24px); bottom: 12px; width: 340px; max-height: calc(100% - 100px); }
   #labo .feuille { inset: 12px 12px 12px auto; width: var(--instruments); }
   #labo .feuille .panneau-tete { padding-top: 8px; }
   #labo .feuille [data-replier] { display: grid; }
   #labo .feuille[data-replie="true"] { width: auto; }
-  #svg-temps, #svg-comparaison { height: 300px; }
-  #svg-gain { height: 230px; }
-  #svg-phase { height: 190px; }
+  #labo .instrument { min-height: 250px; }
+  #instrument-frequentielle .instrument { min-height: 190px; }
+  #labo .labo-glissieres { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 }

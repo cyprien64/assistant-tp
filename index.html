@@ -271,13 +271,16 @@
       <div class="panneau-corps">
         <div id="instrument-temporelle" role="tabpanel" aria-labelledby="onglet-temporelle">
           <div class="instrument"><svg id="svg-temps" role="img" aria-label="Tensions en fonction du temps"></svg></div>
-          <div id="mesures-temps"></div>
+          <div id="mesures-temps" class="chiffres"></div>
+          <p id="note-temps" class="aide"></p>
           <div id="reglages-temps" class="instrument-commandes"></div>
         </div>
         <div id="instrument-frequentielle" role="tabpanel" aria-labelledby="onglet-frequentielle" hidden>
+          <div id="voies-bode" class="puces" role="group" aria-label="Courbe mesurée"></div>
           <div class="instrument"><svg id="svg-gain" role="img" aria-label="Gain en fonction de la fréquence"></svg></div>
-          <div id="mesures-bode"></div>
+          
           <div class="instrument"><svg id="svg-phase" role="img" aria-label="Phase en fonction de la fréquence"></svg></div>
+          <div id="mesures-bode" class="chiffres"></div>
           <div id="reglages-bode" class="instrument-commandes"></div>
         </div>
         <div id="instrument-repos" role="tabpanel" aria-labelledby="onglet-repos" hidden></div>
@@ -286,6 +289,7 @@
           <div class="instrument" id="ecran-comparaison" hidden><svg id="svg-comparaison" role="img" aria-label="Mesures et courbe simulée"></svg></div>
           <div id="labo-ecarts"></div>
         </div>
+        <div id="labo-glissieres" class="labo-glissieres" role="group" aria-label="Valeurs des composants"></div>
         <p id="instrument-vide" class="vide" hidden></p>
         <details class="instrument-limites"><summary>Limites de la simulation</summary><ul id="labo-limites"></ul></details>
       </div>

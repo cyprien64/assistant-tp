@@ -101,8 +101,8 @@ function depuisModele(id) {
 function installer(m) {
   montage = m;
   montage.analyse = { ...ANALYSE_DEFAUT, ...montage.analyse };
-  // Un composant réglable est déjà choisi : sa glissière est là, prête à faire bouger la courbe.
-  selection = montage.composants.find((c) => ["resistance", "condensateur"].includes(c.type))?.id ?? null;
+  // Sur Mac, un composant réglable est déjà choisi. Sur iPhone, les glissières sont dans la feuille.
+  selection = grandEcran() ? montage.composants.find((c) => PRINCIPAL[c.type])?.id ?? null : null;
   passe = []; futur = []; departFil = null; outil = "choisir"; resultat = {}; fautifs = [];
   curseurs = { temps: null, bode: null }; zones = { temps: {}, bode: null }; sondeLue = null;
   $("labo-nom").value = montage.titre ?? "";
@@ -217,8 +217,8 @@ function zoneLibre() {
     return { gauche: p.right - r.left + 8, haut: t.bottom - r.top + 8, droite: (replie ? r.right - 24 : i.left - 8) - r.left, bas: r.height - 24 };
   }
   const couvert = { poignee: 76, mi: r.height * 0.5, plein: r.height * 0.5 }[$("panneau-instruments").dataset.hauteur] ?? 0;   // hauteur d'arrivée, pas celle de l'animation
-  const choix = $("panneau-choix").hidden ? 0 : $("panneau-choix").offsetHeight + 8;
-  return { gauche: 8, haut: p.bottom - r.top + 4, droite: r.width - 8, bas: r.height - couvert - choix - 8 };
+  const haut = $("panneau-choix").hidden ? p : $("panneau-choix").getBoundingClientRect();   // le composant choisi prend la place de la palette
+  return { gauche: 8, haut: haut.bottom - r.top + 4, droite: r.width - 8, bas: r.height - couvert - 8 };
 }
 
 /** Montre tout le montage dans la zone libre. doux : garde la vue choisie par l'utilisateur, à la même échelle. */
@@ -636,6 +636,7 @@ function rafraichir() {
   $("labo-consigne").textContent = consigne;
   $("labo-consigne").hidden = !consigne;
   afficherChoix();
+  if (pret) afficherGlissieres();
 }
 
 let choixPour = null;
@@ -694,7 +695,7 @@ export function etendueGlissiere(v, { genre, min, max }) {
 console.assert(Math.abs(etendueGlissiere(1000, { genre: "log" }).max - 10000) < 1e-6 && etendueGlissiere(12, { genre: "lin", min: 0, max: 10 }).max === 12, "étendue de la glissière");
 
 /** Réglage d'une valeur : saisie (4,7k, 100n…), valeurs normalisées voisines et glissière qui agit en direct. */
-function reglage(id, [cle, nom, unite, g]) {
+function reglage(id, [cle, nom, unite, g], court = false) {
   const lire = () => composant(id).params[cle];
   let e = etendueGlissiere(lire(), g), commence = false;
   const pos = (v) => (g.genre === "log" ? Math.log(Math.max(v, 1e-30) / e.min) / Math.log(e.max / e.min) : (v - e.min) / (e.max - e.min)) * 1000;
@@ -734,6 +735,12 @@ function reglage(id, [cle, nom, unite, g]) {
   const montrer = () => { curseur.style.setProperty("--p", Math.max(0, Math.min(100, pos(lire()) / 10))); saisie.value = ecrireValeur(lire()); erreur.hidden = true; saisie.removeAttribute("aria-invalid"); curseur.setAttribute("aria-valuetext", ecrireValeur(lire(), unite)); };
   const voisine = (sens) => () => { commence = false; ecrire(serieE(lire(), g.serie, sens) ?? lire()); e = etendueGlissiere(lire(), g); curseur.value = pos(lire()); montrer(); change(); };
   montrer();
+  if (court) {
+    const valeur = el("output", { classe: "chiffre" }, ecrireValeur(lire(), unite));
+    curseur.setAttribute("aria-label", `${id}, ${nom}`);
+    curseur.addEventListener("input", () => { valeur.textContent = ecrireValeur(lire(), unite); });
+    return el("label", { classe: "glissiere glissiere-courte" }, cle === "amplitude" || cle === "frequence" ? `${id}, ${nom.toLowerCase()}` : id, valeur, curseur);
+  }
   return el("div", { classe: "glissiere" },
     el("span", { classe: "glissiere-nom" }, nom),
     g.serie ? el("button", { type: "button", classe: "bouton-icone", "aria-label": L.normaliseeAvant, title: L.normaliseeAvant, onclick: voisine(-1) }, icone("moins", "interface")) : null,
@@ -782,12 +789,13 @@ function reglerAuto() {
 
 // ---------- Instruments ----------
 
-/** 4,7 kΩ -> un grand nombre et une petite unité. */
-function chiffre(nom, x, unite, precision = 3) {
-  const texte = Number.isFinite(x) ? (unite === "°" || unite.startsWith("dB") ? `${ecrireNombre(Math.round(x * 100) / 100 + 0, 4)} ${unite}` : ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(precision)), unite)) : L.nonMesurable;
+/** 4,7 kΩ -> un grand nombre et une petite unité. Ce qui n'est pas mesurable est écrit en toutes lettres. */
+function chiffre(nom, x, unite, voie = null) {
+  const classe = voie ? `chiffre voie-${voie}` : "chiffre", titre = el("span", { classe: "chiffre-nom" }, nom);
+  if (!Number.isFinite(x)) return el("div", { classe }, titre, el("span", { classe: "chiffre-absent" }, L.nonMesurable));
+  const texte = unite === "dB" ? `${ecrireNombre(Math.round(x * 100) / 100 + 0)} dB` : unite === "°" || unite === "dB/déc" ? `${ecrireNombre(Math.round(x * 10) / 10 + 0)} ${unite}` : ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(3)), unite);
   const k = texte.search(/[\s\u00a0\u202f][^\s\u00a0\u202f]*$/);
-  return el("div", { classe: "chiffre" }, el("span", { classe: "chiffre-nom" }, nom),
-    el("span", { classe: "chiffre-valeur" }, k < 0 ? texte : texte.slice(0, k)), k < 0 ? null : el("span", { classe: "chiffre-unite" }, texte.slice(k + 1)));
+  return el("div", { classe }, titre, el("span", { classe: "chiffre-valeur" }, k < 0 ? texte : texte.slice(0, k)), k < 0 ? null : el("span", { classe: "chiffre-unite" }, texte.slice(k + 1)));
 }
 
 function afficherInstrument() {
@@ -796,6 +804,7 @@ function afficherInstrument() {
   for (const id of ["temporelle", "frequentielle", "repos"]) $(`instrument-${id}`).hidden = onglet !== id || !ok;
   $("instrument-vide").hidden = ok || !r;
   if (!ok) { $("instrument-vide").textContent = r?.erreurs[0]?.code === "VIDE" ? L.consigneVide : onglet === "repos" ? L.pasDeMultimetre : L.pasDeCourbe; return; }
+  if (!enGlissiere) afficherGlissieres();
   ({ temporelle: afficherTemps, frequentielle: afficherBode, repos: afficherRepos, mesures: afficherMesures })[onglet]();
 }
 const redessinerCourbes = () => { if (!$("labo").hidden) afficherInstrument(); };
@@ -814,6 +823,24 @@ const barreExport = (dessin, suffixe) => [bouton(L.image, () => enregistrerImage
 /** Pendant une glissière, les axes restent stables ; au relâcher, le graphique est redessiné. */
 const tracer = (dessin, options) => (enGlissiere ? actualiser : dessiner)(dessin, { remplir: true, ...options });
 
+/** Grandeur principale de chaque type, réglable depuis les instruments. */
+const PRINCIPAL = { resistance: "R", condensateur: "C", bobine: "L", sourceCourant: "I" };
+let glissieresPour = "";
+
+/** Glissières des composants qui ne sont pas déjà ouverts dans le panneau du composant choisi. */
+function afficherGlissieres() {
+  const zone = $("labo-glissieres"), l = [];
+  for (const c of montage.composants) {
+    const cles = c.type === "sourceTension" ? (c.params.forme === "continue" ? ["amplitude"] : ["frequence", "amplitude"]) : [PRINCIPAL[c.type]].filter(Boolean);
+    if (c.id !== selection) for (const cle of cles) l.push([c, COMPOSANTS[c.type].champs.find(([k]) => k === cle)]);
+  }
+  zone.hidden = onglet === "repos" ? false : !l.length;
+  const cle = [montage.id, passe.length, futur.length, ...l.map(([c, [k]]) => `${c.id}${k}${c.params[k]}`)].join();
+  if (cle === glissieresPour || zone.contains(document.activeElement) && document.activeElement.matches("input") && glissieresPour.startsWith(montage.id)) return;
+  glissieresPour = cle;
+  zone.replaceChildren(...l.map(([c, champ]) => reglage(c.id, champ, true)));
+}
+
 // Oscilloscope
 
 function afficherTemps() {
@@ -828,16 +855,21 @@ function afficherTemps() {
 }
 
 function ecrireTemps(l) {
-  const axe = resultat.temporelle.axe, c = curseurs.temps;
-  const lignes = l.map((v, k) => {
-    const m = mesurerSignal(axe, v.valeurs), d = k ? dephasage(axe, l[0].valeurs, v.valeurs) : null;
-    const contenu = c ? [chiffre("A", lireCourbe(axe, v.valeurs, c.A), "V"), chiffre("B", lireCourbe(axe, v.valeurs, c.B), "V"), chiffre("B − A", lireCourbe(axe, v.valeurs, c.B) - lireCourbe(axe, v.valeurs, c.A), "V")]
-      : [chiffre(L.cac, m.cac, "V"), chiffre(L.efficace, m.efficace, "V"), chiffre(L.freq, m.frequence, "Hz"), d ? chiffre(L.dephasage(l[0].nom), d.degres, "°") : chiffre(L.moyenne, m.moyenne, "V")];
-    return el("div", { classe: `mesures-voie voie-${v.voie}` }, el("h3", {}, v.nom), contenu);
-  });
-  if (c) lignes.push(el("div", { classe: "mesures-voie" }, el("h3", {}, L.ecartCurseurs), chiffre("Δt", Math.abs(c.B - c.A), "s"), chiffre("1/Δt", c.A === c.B ? NaN : 1 / Math.abs(c.B - c.A), "Hz")));
-  if (resultat.temporelle.series.length > 3) lignes.push(el("p", { classe: "aide" }, L.sondesEnPlus));
-  $("mesures-temps").replaceChildren(...lignes);
+  const { axe, series } = resultat.temporelle, c = curseurs.temps;
+  let cases;
+  if (c) {
+    const lire = (v, x) => lireCourbe(axe, v.valeurs, x), ecart = (v) => { const a = lire(v, c.A), b = lire(v, c.B); return a === null || b === null ? NaN : b - a; };
+    cases = [chiffre("Δt", Math.abs(c.B - c.A), "s"), chiffre("1/Δt", c.A === c.B ? NaN : 1 / Math.abs(c.B - c.A), "Hz"),
+      ...l.flatMap((v) => [chiffre(`${v.nom} en A`, lire(v, c.A) ?? NaN, "V", v.voie), chiffre(`${v.nom} en B`, lire(v, c.B) ?? NaN, "V", v.voie), chiffre(`${v.nom}, B − A`, ecart(v), "V", v.voie)])];
+  } else {
+    const m = l.map((v) => mesurerSignal(axe, v.valeurs));
+    cases = [...l.map((v, k) => chiffre(`${v.nom} ${L.cac}`, m[k].cac, "V", v.voie)),
+      ...(l.length > 1 ? l.slice(1).map((v) => chiffre(L.dephasage(v.nom, l[0].nom), dephasage(axe, l[0].valeurs, v.valeurs).degres, "°", v.voie)) : []),
+      ...l.map((v, k) => chiffre(`${v.nom} ${L.efficace}`, m[k].efficace, "V", v.voie)),
+      l.length ? chiffre(L.freq, m[0].frequence, "Hz") : null].filter(Boolean);
+  }
+  $("mesures-temps").replaceChildren(...cases);
+  $("note-temps").textContent = series.length > 3 ? L.sondesEnPlus : "";
 }
 
 /** Durée voisine dans la suite 1, 2, 5, comme la base de temps d'un oscilloscope. */
@@ -887,16 +919,16 @@ function ecrireBode(gains) {
   const { axe } = resultat.frequentielle, v = gains.find((x) => x.sondeId === sondeLue);
   if (!v) { $("mesures-bode").replaceChildren(); return; }
   const m = mesurerBode(axe, v.valeurs, v.serie.phase), f = curseurs.bode;
-  const contenu = f !== null ? [chiffre(L.curseur, f, "Hz"), chiffre(L.gain, lireCourbe(axe, v.valeurs, f, { log: true }), "dB"), chiffre(L.phase, lireCourbe(axe, v.serie.phase, f, { log: true }), "°")]
-    : [...m.coupures.map((c) => chiffre(L.coupure[c.sens], c.f, "Hz")), chiffre(L.gainMax, m.gainMax, "dB"),
-      Math.abs(m.penteBas ?? 0) > 1 ? chiffre(L.penteBas, m.penteBas, "dB/déc") : null, Math.abs(m.penteHaut ?? 0) > 1 ? chiffre(L.penteHaut, m.penteHaut, "dB/déc") : null,
-      m.bande ? chiffre(L.bande, m.bande, "Hz") : null, m.qualite ? chiffre(L.qualite, m.qualite, "") : null].filter(Boolean);
-  $("mesures-bode").replaceChildren(
-    gains.length > 1 ? el("div", { classe: "segment", role: "group", "aria-label": L.courbeLue }, gains.map((g) => el("button", {
-      type: "button", classe: `voie-${g.voie}`, "aria-pressed": String(g.sondeId === sondeLue), onclick: () => { sondeLue = g.sondeId; ecrireBode(gains); },
-    }, g.nom))) : "",
-    el("div", { classe: `mesures-voie voie-${v.voie}` }, el("h3", {}, v.nom), contenu),
-    f === null && !m.coupures.length ? el("p", { classe: "aide" }, L.sansCoupure) : "");
+  const seule = m.coupures.length === 1;
+  const contenu = f !== null ? [chiffre(L.frequence, f, "Hz"), chiffre(L.gain, lireCourbe(axe, v.valeurs, f, { log: true }) ?? NaN, "dB", v.voie), chiffre(L.phase, lireCourbe(axe, v.serie.phase, f, { log: true }) ?? NaN, "°", v.voie)]
+    : [...m.coupures.map((c) => chiffre(seule ? L.coupure.seule : L.coupure[c.sens], c.f, "Hz", v.voie)), m.coupures.length ? null : chiffre(L.coupure.seule, NaN, "Hz", v.voie), chiffre(L.gainMax, m.gainMax ?? NaN, "dB", v.voie),
+      Math.abs(m.penteBas ?? 0) > 1 ? chiffre(L.penteBas, m.penteBas, "dB/déc", v.voie) : null, Math.abs(m.penteHaut ?? 0) > 1 ? chiffre(L.penteHaut, m.penteHaut, "dB/déc", v.voie) : null,
+      m.bande ? chiffre(L.bande, m.bande, "Hz", v.voie) : null, m.qualite ? chiffre(L.qualite, m.qualite, "", v.voie) : null].filter(Boolean);
+  $("mesures-bode").replaceChildren(...contenu);
+  $("voies-bode").hidden = gains.length < 2;
+  $("voies-bode").replaceChildren(...gains.map((g) => el("button", {
+    type: "button", classe: `puce voie-${g.voie}`, "aria-pressed": String(g.sondeId === sondeLue), onclick: () => { sondeLue = g.sondeId; ecrireBode(gains); },
+  }, g.nom)));
 }
 
 function reglagesBode() {
