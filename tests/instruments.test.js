@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { lireCourbe, mesurerSignal, dephasage, mesurerBode, pente, calibreAuto, calibreVoisin } from "../js/instruments.js";
-import { simuler, multimetre, reglageTemps, reglageBode, voieDe, analyser, serieE, MONTAGES } from "../js/circuit.js";
+import { simuler, multimetre, reglageTemps, reglageBode, voieDe, analyser, serieE, bornesDe, MONTAGES } from "../js/circuit.js";
 import { creerSimulateur } from "../js/simulateur.js";
 import { valider } from "../js/stockage.js";
 
@@ -76,12 +76,35 @@ test("régime établi non linéaire : redresseur avec condensateur, comparé à 
   proche(a.moyenne, b.moyenne, 0.005); proche(a.cac, b.cac, 0.01);
 });
 
-test("intégrateur sans résistance de fuite : pas de régime établi unique, donc signalé", () => {
+/** Montage décrit par ses nœuds : [type, params, nœud, nœud, …]. Chaque borne est reliée à un point propre à son nœud. */
+function parNoeuds(elements, sondes = ["e", "s"]) {
+  const lieux = {}, lieu = (n) => (lieux[n] ??= { x: -1009 - Object.keys(lieux).length * 211, y: 7001 + Object.keys(lieux).length * 577 }), composants = [], fils = [];
+  [...elements, ["masse", {}, "0"]].forEach(([type, params, ...noeuds], i) => {
+    const c = { id: `${type}${i}`, type, x: i * 101, y: i * i * 13, rotation: 0, params };
+    composants.push(c);
+    bornesDe(c).forEach((b, j) => { const l = lieu(noeuds[j]); fils.push({ x1: b.x, y1: b.y, x2: l.x, y2: l.y }); });
+  });
+  return { composants, fils, sondes: sondes.map((nom, i) => ({ id: `P${i}`, nom, ...lieu(nom) })) };
+}
+const DIODE = { Is: 2.52e-9, n: 1.752 }, source = (p) => ["sourceTension", { forme: "sinus", amplitude: 5, frequence: 1000, decalage: 0, phase: 0, ...p }, "e", "0"];
+const auto = (m, plus) => simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m), ...plus } });
+
+test("intégrateur sans résistance de fuite : régime non unique, donc signalé", () => {
   const m = charger("aop-integrateur");
   m.composants = m.composants.filter((c) => c.id !== "R2");
-  const r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m) } });
-  assert.ok(r.ok);
-  if (!r.etabli) assert.ok(r.avertissements.some((a) => a.code === "REGIME_TRANSITOIRE"));
+  regler(m, "C1", { C: 1e-7 });
+  const r = auto(m);
+  assert.equal(r.ok, true); assert.equal(r.etabli, false); assert.ok(r.avertissements.some((a) => a.code === "REGIME_TRANSITOIRE"));
+});
+
+test("roue libre : bobine et diodes, en créneau et en sinus, au démarrage et en régime établi", () => {
+  for (const forme of ["carre", "sinus"]) for (const L of [0.1, 0.01]) for (const decalage of [0, 5]) for (const regime of ["demarrage", "etabli"]) {
+    const m = parNoeuds([source({ forme, decalage }), ["diode", DIODE, "e", "s"], ["diode", DIODE, "0", "s"], ["bobine", { L }, "s", "a"], ["resistance", { R: 100 }, "a", "0"]], ["e", "s", "a"]);
+    const r = auto(m, { regime }), nom = `${forme} ${L} ${decalage} ${regime}`;
+    assert.ok(r.ok, `${nom} ${JSON.stringify(r.erreurs)}`); assert.equal(r.etabli, regime === "etabli", nom);
+    // En régime établi, la bobine a une tension moyenne nulle : moyenne de s = moyenne de a.
+    if (r.etabli) { const [s, a] = [1, 2].map((k) => mesurerSignal(r.axe, r.series[k].valeurs).moyenne); proche(s, a, 0.02); }
+  }
 });
 
 const bode = (m) => { const r = simuler({ ...m, analyse: { type: "frequentielle", ...reglageBode(m) } }), s = r.series.at(-1); return { ...mesurerBode(r.axe, s.gainDB, s.phase), axe: r.axe, gain: s.gainDB }; };
@@ -154,33 +177,37 @@ test("voies : la couleur d'une sonde ne change pas quand une autre disparaît", 
   assert.deepEqual(valider(p).sondes.map((s) => s.voie), [undefined, 3]);
 });
 
-test("simulation en direct : dernière demande gagnante, abandon, repli sans Worker", async () => {
-  const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms)), ouverts = [];
+test("simulation en direct : dernière demande gagnante, abandon, repli sans Worker", (t) => {
+  // Temps simulé : le résultat ne dépend pas de la vitesse de la machine.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const heure = () => Date.now(), attendre = (ms) => { for (let k = 0; k < ms; k++) t.mock.timers.tick(1); }, ouverts = [];
   const faux = (lent) => () => { const o = { recu: [], fini: false, postMessage(m) { this.recu.push(m.numero); if (!lent.has(m.numero)) setTimeout(() => this.fini || this.onmessage({ data: { numero: m.numero, resultat: { repos: m.numero } } }), 5); }, terminate() { this.fini = true; } }; ouverts.push(o); return o; };
   let recus = [];
-  let s = creerSimulateur({ surResultat: (r) => recus.push(r.repos), ouvrir: faux(new Set()) });
+  let s = creerSimulateur({ heure, surResultat: (r) => recus.push(r.repos), ouvrir: faux(new Set()) });
   for (let k = 0; k < 5; k++) s.demander({ id: "a" }, { repos: true });
-  await attendre(40);
+  attendre(40);
   assert.deepEqual(recus, [1, 5]); assert.equal(ouverts.length, 1);
   recus = []; s.demander({ id: "a" }, { repos: true }); s.demander({ id: "b" }, { repos: true });
-  await attendre(40);
+  attendre(40);
   assert.deepEqual(recus, [7], "jamais la courbe du montage précédent");
   recus = []; s.demander({ id: "b" }, { repos: true }); s.arreter();
-  await attendre(20); assert.deepEqual(recus, []);
+  attendre(20); assert.deepEqual(recus, []);
   // Calcul bloqué : abandonné dès qu'une nouvelle demande attend depuis « patience » ms, ou à la limite.
-  recus = []; s = creerSimulateur({ surResultat: (r) => recus.push(r.repos), patience: 20, limite: 60, ouvrir: faux(new Set([1, 3])) });
+  recus = []; s = creerSimulateur({ heure, surResultat: (r) => recus.push(r.repos), patience: 20, limite: 60, ouvrir: faux(new Set([1, 3])) });
   s.demander({ id: "a" }, { repos: true }); s.demander({ id: "a" }, { repos: true });
-  await attendre(50); assert.deepEqual(recus, [2]);
+  attendre(50); assert.deepEqual(recus, [2]);
   s.demander({ id: "a" }, { repos: true });
-  await attendre(90); assert.equal(recus[1].erreurs[0].code, "TROP_LONG");
+  attendre(90); assert.equal(recus[1].erreurs[0].code, "TROP_LONG");
   // Calculs plus longs que la patience, pendant un geste continu : des courbes arrivent quand même.
   recus = [];
-  s = creerSimulateur({ surResultat: (r) => recus.push(r.repos), patience: 20, ouvrir: () => { const o = { postMessage(m) { setTimeout(() => o.fini || o.onmessage({ data: { numero: m.numero, resultat: { repos: m.numero } } }), 35); }, terminate() { o.fini = true; } }; return o; } });
-  for (let k = 0; k < 40; k++) { s.demander({ id: "a" }, { repos: true }); await attendre(5); }
+  s = creerSimulateur({ heure, surResultat: (r) => recus.push(r.repos), patience: 20, ouvrir: () => { const o = { postMessage(m) { setTimeout(() => o.fini || o.onmessage({ data: { numero: m.numero, resultat: { repos: m.numero } } }), 35); }, terminate() { o.fini = true; } }; return o; } });
+  for (let k = 0; k < 40; k++) { s.demander({ id: "a" }, { repos: true }); attendre(5); }
   assert.ok(recus.length >= 2, `${recus.length} courbes pendant le geste`);
   s.arreter();
   // Sans Worker, le calcul se fait sur place.
-  const resultat = await new Promise((ok) => creerSimulateur({ surResultat: ok, ouvrir: () => { throw new Error("absent"); } }).demander(charger("pont-diviseur"), { repos: true }));
+  let resultat = null;
+  creerSimulateur({ heure, surResultat: (r) => { resultat = r; }, ouvrir: () => { throw new Error("absent"); } }).demander(charger("pont-diviseur"), { repos: true });
+  attendre(2);
   assert.ok(resultat.repos.ok);
 });
 

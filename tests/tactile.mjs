@@ -1,7 +1,7 @@
 // Gestes au doigt dans le Labo : node tests/tactile.mjs
 // Chromium seulement : les deux doigts passent par son protocole, WebKit n'a pas d'équivalent.
 import assert from "node:assert/strict";
-import { playwright, servir } from "./serveur.mjs";
+import { limiter, playwright, servir } from "./serveur.mjs";
 
 const { adresse, serveur } = await servir();
 const navigateur = await playwright.chromium.launch();
@@ -79,7 +79,7 @@ const essais = [
     assert.match(await o.etat(), /R2/, "un toucher pose le composant");
   }),
 ];
-const resultats = await Promise.allSettled(essais);
+const resultats = await Promise.allSettled(essais.map((e, k) => limiter(`geste n° ${k + 1}`, e)));
 for (const r of resultats) if (r.status === "rejected") console.error(r.reason);
 await navigateur.close();
 serveur.close();

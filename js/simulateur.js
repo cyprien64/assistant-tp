@@ -9,7 +9,7 @@ const refus = (analyses, erreur) => Object.fromEntries(Object.keys(analyses).fil
  * demander(montage, analyses) rend le numéro de la demande. Pendant un calcul, une nouvelle demande remplace celle qui attend ;
  * au-delà de « patience » ms, le calcul en cours est abandonné, mais jamais deux fois de suite : des courbes arrivent donc toujours pendant un geste. Un résultat d'un autre montage n'est jamais rendu.
  */
-export function creerSimulateur({ surResultat, patience = 1000, limite = 8000, ouvrir = () => new Worker(new URL("./simulateur-worker.js", import.meta.url), { type: "module" }) }) {
+export function creerSimulateur({ surResultat, patience = 1000, limite = 8000, heure = () => performance.now(), ouvrir = () => new Worker(new URL("./simulateur-worker.js", import.meta.url), { type: "module" }) }) {
   let ouvrier = null, enCours = null, attente = null, minuteur = 0, compteur = 0, sansOuvrier = false, vientDAbandonner = false;
 
   const preparer = () => {
@@ -25,7 +25,7 @@ export function creerSimulateur({ surResultat, patience = 1000, limite = 8000, o
     enCours = attente;
     attente = null;
     if (!enCours) return;
-    enCours.depart = performance.now();
+    enCours.depart = heure();
     preparer();
     const { numero, montage, analyses } = enCours;
     if (sansOuvrier) { minuteur = setTimeout(() => finir(analyser(montage, analyses)), 0); return; }
@@ -36,7 +36,7 @@ export function creerSimulateur({ surResultat, patience = 1000, limite = 8000, o
   const finir = (resultat) => {
     const { numero, montage, depart } = enCours, perime = attente && attente.montage.id !== montage.id;
     lancer();
-    if (!perime) surResultat({ numero, duree: performance.now() - depart, ...resultat });
+    if (!perime) surResultat({ numero, duree: heure() - depart, ...resultat });
   };
 
   preparer();      // le Worker démarre tout de suite, avant la première demande
@@ -46,7 +46,7 @@ export function creerSimulateur({ surResultat, patience = 1000, limite = 8000, o
       if (!enCours) lancer();
       else if (!sansOuvrier && !vientDAbandonner) {
         clearTimeout(minuteur);
-        minuteur = setTimeout(() => { vientDAbandonner = true; fermer(); lancer(); }, Math.max(0, enCours.depart + patience - performance.now()));
+        minuteur = setTimeout(() => { vientDAbandonner = true; fermer(); lancer(); }, Math.max(0, enCours.depart + patience - heure()));
       }
       return compteur;
     },

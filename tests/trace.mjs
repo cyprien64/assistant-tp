@@ -1,6 +1,6 @@
 // Zoom, curseurs, mise à jour en direct et vues du schéma : node tests/trace.mjs [chromium webkit]. CAPTURE=dossier garde des images.
 import assert from "node:assert/strict";
-import { playwright, servir } from "./serveur.mjs";
+import { limiter, playwright, servir } from "./serveur.mjs";
 
 const { adresse, serveur } = await servir();
 const proche = (a, b, tol, quoi) => assert.ok(Math.abs(a - b) <= tol, `${quoi} : ${a} au lieu de ${b}`);
@@ -93,6 +93,6 @@ async function essai(nom) {
 }
 
 let echec = false;
-for (const nom of process.argv.slice(2).length ? process.argv.slice(2) : ["chromium"]) await essai(nom).catch((e) => { echec = true; console.error(e); });
+for (const nom of process.argv.slice(2).length ? process.argv.slice(2) : ["chromium"]) await limiter(nom, essai(nom)).catch((e) => { echec = true; console.error(e); });
 serveur.close();
 process.exit(echec ? 1 : 0);
