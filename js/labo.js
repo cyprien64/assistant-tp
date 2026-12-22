@@ -305,25 +305,38 @@ function accrocher(p) {
   return mieux ? { x: mieux.x, y: mieux.y } : { x: Math.round(p.x), y: Math.round(p.y) };
 }
 
+// Un doigt sert à dessiner ; deux doigts zooment ou déplacent la page.
+svg.style.touchAction = "pinch-zoom";
+
 svg.addEventListener("pointerdown", (ev) => {
+  if (!ev.isPrimary) { abandonnerGeste(); return; }   // deuxième doigt : c'est un pincement
   if (geste || ev.button > 0) return;
-  const p = versGrille(ev);
-  if (outil.startsWith("poser:")) return poser(outil.slice(6), Math.round(p.x), Math.round(p.y));
-  if (outil === "sonde") return poserSonde(accrocher(p));
+  const p = versGrille(ev), pointeur = ev.pointerId;
+  // Poser, sonder et relier n'agissent qu'au lever du doigt : un pincement n'ajoute donc rien.
   if (outil === "fil") {
-    const debut = !departFil;
-    relier(accrocher(p));
-    if (debut) geste = { fil: true, pointeur: ev.pointerId };
+    geste = { pointeur, nouveauFil: !departFil };
+    if (!departFil) { departFil = accrocher(p); rafraichir(); }
     return;
   }
-  const id = composantSous(montage, p.x, p.y);
+  if (outil !== "choisir") { geste = { pointeur }; return; }
+  const avant = selection, id = composantSous(montage, p.x, p.y);
   if (id !== selection) { selection = id; rafraichir(); }
   const objet = composant(id) ?? montage.sondes.find((s) => s.id === id);
-  if (!objet) return;
   // La matrice et le cadre du départ sont gardés : la grille ne saute pas sous le doigt.
-  geste = { objet, pointeur: ev.pointerId, matrice: svg.getScreenCTM().inverse(), cadre: svg.getAttribute("viewBox"), p, x: objet.x, y: objet.y, etat: instantane(), bouge: false };
-  svg.setPointerCapture(ev.pointerId);
+  geste = { objet, pointeur, avant, matrice: svg.getScreenCTM().inverse(), cadre: svg.getAttribute("viewBox"), p, x: objet?.x, y: objet?.y, etat: instantane(), bouge: false };
+  if (objet) svg.setPointerCapture(pointeur);
 });
+
+/** Rend l'état d'avant le geste, sans rien enregistrer ni ajouter à l'historique. */
+function abandonnerGeste() {
+  if (!geste) return;
+  const g = geste;
+  geste = null;
+  if (g.nouveauFil) departFil = null;
+  if (g.bouge) Object.assign(montage, JSON.parse(g.etat));
+  if ("avant" in g) selection = g.avant;
+  rafraichir();
+}
 
 svg.addEventListener("pointermove", (ev) => {
   if (!geste?.objet || ev.pointerId !== geste.pointeur) return;
@@ -341,17 +354,21 @@ svg.addEventListener("pointermove", (ev) => {
 
 function finirGeste(ev) {
   if (!geste || ev.pointerId !== geste.pointeur) return;
+  if (ev.type === "pointercancel") { abandonnerGeste(); return; }
   const g = geste;
   geste = null;
-  if (g.fil) {   // tracer un fil en glissant d'une borne à l'autre
-    if (departFil && ev.type === "pointerup") relier(accrocher(versGrille(ev)));
+  if (outil === "choisir") {
+    if (!g.bouge) return;
+    memoriser(g.etat);
+    redresser();
+    change();
     return;
   }
-  if (!g.bouge) return;
-  if (ev.type === "pointercancel") { Object.assign(montage, JSON.parse(g.etat)); rafraichir(); return; }
-  memoriser(g.etat);
-  redresser();
-  change();
+  const r = svg.getBoundingClientRect(), p = versGrille(ev);
+  if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;   // lâché hors du schéma
+  if (outil === "fil") relier(accrocher(p));   // même point qu'au départ : attend la deuxième borne
+  else if (outil === "sonde") poserSonde(accrocher(p));
+  else poser(outil.slice(6), Math.round(p.x), Math.round(p.y));
 }
 addEventListener("pointerup", finirGeste);
 addEventListener("pointercancel", finirGeste);
