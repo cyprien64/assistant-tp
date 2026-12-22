@@ -8,6 +8,10 @@ const GMIN = 1e-12;           // fuite minuscule vers la masse, évite les nœud
 const GAIN_AOP = 1e6;         // gain de l'AOP « idéal »
 const POINTS_MAX = 20000;
 const AOP_MAX = 4;
+const R_FERME = 1e-3;         // interrupteur fermé : 1 mΩ
+const G_OUVERT = 1e-12;       // interrupteur ouvert : 1 TΩ
+const POT_MIN = 1e-5;         // part minimale de piste gardée aux deux bouts d'un potentiomètre
+const I_ZENER = 5e-3;         // courant inverse auquel la tension Zener est définie
 const fini = Number.isFinite;
 
 const DIPOLE = (a, b) => [{ nom: a, dx: -2, dy: 0 }, { nom: b, dx: 2, dy: 0 }];
@@ -19,12 +23,24 @@ export const BORNES = {
   sourceCourant: DIPOLE("+", "−"),        // le courant sort par la borne +
   diode: DIPOLE("anode", "cathode"),
   aop: [{ nom: "e−", dx: -3, dy: -1 }, { nom: "e+", dx: -3, dy: 1 }, { nom: "s", dx: 3, dy: 0 }],
+  potentiometre: [...DIPOLE("1", "2"), { nom: "curseur", dx: 0, dy: -2 }],
+  interrupteur: DIPOLE("1", "2"),
+  zener: DIPOLE("anode", "cathode"), del: DIPOLE("anode", "cathode"),
+  npn: [{ nom: "base", dx: -2, dy: 0 }, { nom: "collecteur", dx: 1, dy: -2 }, { nom: "émetteur", dx: 1, dy: 2 }],
+  pnp: [{ nom: "base", dx: -2, dy: 0 }, { nom: "collecteur", dx: 1, dy: -2 }, { nom: "émetteur", dx: 1, dy: 2 }],
 };
-/** Réglages de départ d'un composant neuf. Diode : modèle SPICE courant de la 1N4148. */
+/**
+ * Réglages de départ d'un composant neuf, à remplacer par ceux de la notice. Diode : modèle SPICE courant de la 1N4148.
+ * potentiometre : position de 0 (curseur sur la borne 1) à 1 (sur la borne 2). zener : Vz à 5 mA. del : tension Vf au courant If.
+ * npn, pnp : modèle d'Ebers-Moll, sans effet Early ni capacité ; Is, betaF et betaR valent les réglages par défaut de SPICE.
+ */
 export const PARAMS_DEFAUT = {
   masse: {}, resistance: { R: 1000 }, condensateur: { C: 1e-7 }, bobine: { L: 0.01 },
   sourceTension: { forme: "sinus", amplitude: 1, frequence: 1000, decalage: 0, phase: 0 },
   sourceCourant: { I: 0.001 }, diode: { Is: 2.52e-9, n: 1.752 }, aop: { vsatPlus: 13, vsatMoins: -13 },
+  potentiometre: { R: 10000, position: 0.5 }, interrupteur: { ferme: true },
+  zener: { Vz: 5.1, Is: 2.52e-9, n: 1.752 }, del: { Vf: 2, If: 0.02, n: 2 },
+  npn: { betaF: 100, betaR: 1, Is: 1e-16 }, pnp: { betaF: 100, betaR: 1, Is: 1e-16 },
 };
 
 export function tourner(dx, dy, rotation) {
@@ -47,10 +63,15 @@ class Groupes {
   unir(a, b) { const ra = this.trouver(a), rb = this.trouver(b); if (ra === rb) return false; this.parent.set(ra, rb); return true; }
 }
 
+const POSITIF = (v) => v > 0, TRANSISTOR = [["betaF", POSITIF], ["betaR", POSITIF], ["Is", POSITIF]];
 const LIMITES = {
+  potentiometre: [["R", POSITIF]], zener: [["Vz", POSITIF], ["Is", POSITIF], ["n", POSITIF]], del: [["Vf", POSITIF], ["If", POSITIF], ["n", POSITIF]], npn: TRANSISTOR, pnp: TRANSISTOR,
   resistance: [["R", (v) => v > 0]], condensateur: [["C", (v) => v > 0]], bobine: [["L", (v) => v > 0]],
   sourceCourant: [["I", () => true]], diode: [["Is", (v) => v > 0], ["n", (v) => v > 0]], aop: [["vsatPlus", () => true], ["vsatMoins", () => true]],
 };
+
+/** Relie toutes les bornes d'un composant dans des groupes. */
+const relier = (g, e) => e.noeuds.slice(1).forEach((n) => g.unir(e.noeuds[0], n));
 
 // ---------- Liste des nœuds ----------
 
@@ -94,6 +115,7 @@ export function netliste(montage) {
       if (!["continue", "sinus", "carre", "triangle"].includes(p.forme) || ![p.amplitude, p.decalage, p.phase].every(fini)) signaler("VALEUR", `${e.id} : réglage de la source incomplet.`, [e.id]);
       else if (p.forme !== "continue" && !(p.frequence > 0 && fini(p.frequence))) signaler("VALEUR", `${e.id} : la fréquence doit être strictement positive.`, [e.id]);
     }
+    if (e.type === "potentiometre" && !(e.params.position >= 0 && e.params.position <= 1)) signaler("VALEUR", `${e.id} : la position du curseur va de 0 à 1.`, [e.id]);
     if (e.type === "aop" && e.params.vsatPlus <= e.params.vsatMoins) signaler("VALEUR", `${e.id} : la saturation haute doit dépasser la saturation basse.`, [e.id]);
   }
   const aops = elements.filter((e) => e.type === "aop");
@@ -105,7 +127,7 @@ export function netliste(montage) {
     liens.ajouter(0);
     for (const e of elements) {
       e.noeuds.forEach((n) => usage[n]++);
-      if (e.type === "aop") liens.unir(e.noeuds[2], 0); else liens.unir(e.noeuds[0], e.noeuds[1]);
+      if (e.type === "aop") liens.unir(e.noeuds[2], 0); else relier(liens, e);
     }
     const flottants = new Set(noeuds.map((n) => n.id).filter((n) => usage[n] && liens.trouver(n) !== liens.trouver(0)));
     if (flottants.size) {
@@ -114,6 +136,7 @@ export function netliste(montage) {
     }
     // Boucle de sources de tension : la sortie d'un AOP en est une.
     const sources = new Groupes();
+    for (const e of elements) if (e.type === "interrupteur" && e.params.ferme) sources.unir(...e.noeuds);
     for (const e of elements) {
       if (e.type !== "sourceTension" && e.type !== "aop") continue;
       const [a, b] = e.type === "aop" ? [e.noeuds[2], 0] : e.noeuds;
@@ -121,8 +144,8 @@ export function netliste(montage) {
     }
     for (const e of elements) {
       if (e.type === "aop" || e.type === "sourceTension") continue;
-      if (e.noeuds[0] === e.noeuds[1]) avertissements.push({ code: "COURT_CIRCUIT", message: `${e.id} est court-circuité par un fil.`, composants: [e.id] });
-      else if (e.noeuds.some((n) => n !== 0 && usage[n] === 1) && !flottants.size) avertissements.push({ code: "BORNE_LIBRE", message: `${e.id} a une borne reliée à rien.`, composants: [e.id] });
+      if (e.noeuds.length === 2 && e.noeuds[0] === e.noeuds[1]) avertissements.push({ code: "COURT_CIRCUIT", message: `${e.id} est court-circuité par un fil.`, composants: [e.id] });
+      else if (e.type !== "potentiometre" && e.noeuds.some((n) => n !== 0 && usage[n] === 1) && !flottants.size) avertissements.push({ code: "BORNE_LIBRE", message: `${e.id} a une borne reliée à rien.`, composants: [e.id] });
     }
   }
   const reperes = sondes.map((s) => {
@@ -194,6 +217,25 @@ function valeurSource(p, t, cote = t) {
   return p.decalage + p.amplitude * (q < 0.5 ? 4 * q - 1 : 3 - 4 * q);       // triangle, part de zéro en montant
 }
 
+/**
+ * Jonctions d'un composant : I = Is·exp((v − V0) / nVt) − I0, avec v la tension entre les bornes a et b.
+ * Ce courant suit chaque trajet [borne, borne, facteur] ; un transistor en a deux par jonction (base et collecteur-émetteur).
+ */
+function jonctions({ type, params: p }) {
+  const simple = (a, b, Is, nVt, V0 = 0) => ({ bornes: [a, b], Is, nVt, V0, trajets: [[a, b, 1]] });
+  switch (type) {
+    case "diode": return [simple(0, 1, p.Is, p.n * VT)];
+    case "del": return [simple(0, 1, p.If / Math.expm1(p.Vf / (p.n * VT)), p.n * VT)];
+    case "zener": return [simple(0, 1, p.Is, p.n * VT), simple(1, 0, I_ZENER, VT, p.Vz)];
+    case "npn": return [{ bornes: [0, 2], Is: p.Is, nVt: VT, V0: 0, trajets: [[0, 2, 1 / p.betaF], [1, 2, 1]] }, { bornes: [0, 1], Is: p.Is, nVt: VT, V0: 0, trajets: [[0, 1, 1 / p.betaR], [2, 1, 1]] }];
+    case "pnp": return [{ bornes: [2, 0], Is: p.Is, nVt: VT, V0: 0, trajets: [[2, 0, 1 / p.betaF], [2, 1, 1]] }, { bornes: [1, 0], Is: p.Is, nVt: VT, V0: 0, trajets: [[1, 0, 1 / p.betaR], [1, 2, 1]] }];
+    default: return [];
+  }
+}
+/** Résistances de part et d'autre du curseur : borne 1 − curseur, curseur − borne 2. */
+const pistes = (p) => { const x = Math.min(1 - POT_MIN, Math.max(POT_MIN, p.position)); return [p.R * x, p.R * (1 - x)]; };
+const courantJonction = (d, v) => (d.V0 ? d.Is * Math.exp((v - d.V0) / d.nVt) - d.I0 : d.Is * Math.expm1(v / d.nVt));
+
 /** G·x + diodes(x) + C·dx/dt = s(t). Inconnues : tensions des nœuds (sauf masse), puis courants de branche. */
 function assembler(net) {
   const nv = net.noeuds.length - 1;
@@ -205,7 +247,7 @@ function assembler(net) {
   for (let i = 0; i < nv; i++) G[i * n + i] += GMIN;
   const sources = [], courants = [], diodes = [], aops = [];
   for (const e of net.elements) {
-    const [a, b, c] = e.noeuds.map((k) => k - 1), p = e.params, l = nv + branches.indexOf(e);
+    const noeud = e.noeuds.map((k) => k - 1), [a, b, c] = noeud, p = e.params, l = nv + branches.indexOf(e);
     switch (e.type) {
       case "resistance": conductance(G, a, b, 1 / p.R); break;
       case "condensateur": conductance(C, a, b, p.C); break;
@@ -214,9 +256,11 @@ function assembler(net) {
       case "sourceTension":
         plus(G, a, l, 1); plus(G, b, l, -1); plus(G, l, a, 1); plus(G, l, b, -1); sources.push({ e, l, p }); break;
       case "sourceCourant": courants.push({ a, b, I: p.I }); break;
-      case "diode": diodes.push({ e, a, b, Is: p.Is, nVt: p.n * VT }); break;
+      case "potentiometre": { const [r1, r2] = pistes(p); conductance(G, a, c, 1 / r1); conductance(G, c, b, 1 / r2); break; }
+      case "interrupteur": conductance(G, a, b, p.ferme ? 1 / R_FERME : G_OUVERT); break;
       case "aop": plus(G, c, l, 1); aops.push({ e, m: a, p: b, s: c, l, haut: p.vsatPlus, bas: p.vsatMoins }); break;   // la ligne l dépend de l'état
     }
+    for (const j of jonctions(e)) diodes.push({ e, a: noeud[j.bornes[0]], b: noeud[j.bornes[1]], Is: j.Is, nVt: j.nVt, V0: j.V0, I0: j.Is * Math.exp(-j.V0 / j.nVt), trajets: j.trajets.map(([u, v, k]) => ({ a: noeud[u], b: noeud[v], k })) });
   }
   const dynamique = Array.from({ length: n }, (_, i) => { for (let j = 0; j < n; j++) if (C[i * n + j]) return true; return false; });
   const second = (t, cote) => {
@@ -270,16 +314,20 @@ class Solveur {
     const mat = this.matrice(alpha, etats);
     if (!diodes.length) { mat.lu ??= factoriser(mat.M, n); return mat.lu && substituer(mat.lu, b); }
     let x = x0;
-    const v = diodes.map((d, k) => Math.min(tension(x0, d.a) - tension(x0, d.b), this.critiques[k] + 5 * d.nVt));
+    const v = diodes.map((d, k) => Math.min(tension(x0, d.a) - tension(x0, d.b) - d.V0, this.critiques[k] + 5 * d.nVt));
     for (let tour = 0; tour < 150; tour++) {
       const { M, s } = this;
       M.set(mat.M); s.set(b);
       for (let k = 0; k < diodes.length; k++) {
         const d = diodes[k];
-        const ex = d.Is * Math.exp(Math.max(-700, v[k] / d.nVt)), g = ex / d.nVt + GMIN + fuite, i0 = ex - d.Is + (GMIN + fuite) * v[k] - g * v[k];
-        if (d.a >= 0) { M[d.a * n + d.a] += g; s[d.a] -= i0; }
-        if (d.b >= 0) { M[d.b * n + d.b] += g; s[d.b] += i0; }
-        if (d.a >= 0 && d.b >= 0) { M[d.a * n + d.b] -= g; M[d.b * n + d.a] -= g; }
+        const ex = d.Is * Math.exp(Math.max(-700, v[k] / d.nVt)), g = ex / d.nVt, vrai = v[k] + d.V0, i0 = ex - d.I0 - g * vrai, perte = GMIN + fuite;
+        if (d.a >= 0) M[d.a * n + d.a] += perte;
+        if (d.b >= 0) M[d.b * n + d.b] += perte;
+        if (d.a >= 0 && d.b >= 0) { M[d.a * n + d.b] -= perte; M[d.b * n + d.a] -= perte; }
+        for (const t of d.trajets) {
+          if (t.a >= 0) { s[t.a] -= t.k * i0; if (d.a >= 0) M[t.a * n + d.a] += t.k * g; if (d.b >= 0) M[t.a * n + d.b] -= t.k * g; }
+          if (t.b >= 0) { s[t.b] += t.k * i0; if (d.a >= 0) M[t.b * n + d.a] -= t.k * g; if (d.b >= 0) M[t.b * n + d.b] += t.k * g; }
+        }
       }
       const lu = factoriserSurPlace(M, n, this.perm);
       if (!lu) return null;
@@ -287,7 +335,7 @@ class Solveur {
       let fin = true, bouge = 0;
       for (let k = 0; k < diodes.length; k++) {
         const d = diodes[k];
-        const w = tension(x, d.a) - tension(x, d.b), critique = this.critiques[k];
+        const w = tension(x, d.a) - tension(x, d.b) - d.V0, critique = this.critiques[k];
         let u = w;
         if (w > critique && Math.abs(w - v[k]) > 2 * d.nVt) {               // limitation usuelle de SPICE (pnjlim)
           if (v[k] > 0) { const q = 1 + (w - v[k]) / d.nVt; u = q > 0 ? v[k] + d.nVt * Math.log(q) : critique; } else u = d.nVt * Math.log(w / d.nVt);
@@ -347,7 +395,7 @@ function pointDeRepos(net, sys, solveur, avertissements) {
     if (!g.unir(a, b)) throw new Echec("BOUCLE_DE_SOURCES", `En continu, une bobine se comporte comme un fil : ${e.id} forme une boucle sans résistance.`, [e.id]);
   }
   const liens = new Groupes();
-  for (const e of net.elements) { if (e.type === "aop") liens.unir(e.noeuds[2], 0); else if (e.type !== "condensateur" && e.type !== "sourceCourant") liens.unir(e.noeuds[0], e.noeuds[1]); }
+  for (const e of net.elements) { if (e.type === "aop") liens.unir(e.noeuds[2], 0); else if (e.type !== "condensateur" && e.type !== "sourceCourant") relier(liens, e); }
   const isoles = net.elements.filter((e) => e.type === "condensateur" && e.noeuds.some((n) => liens.trouver(n) !== liens.trouver(0))).map((e) => e.id);
   if (isoles.length) avertissements.push({ code: "REPOS_INDETERMINE", message: `En continu, un nœud n'est relié que par des condensateurs (${isoles.join(", ")}) : sa tension est prise égale à 0 V.`, composants: isoles });
   const b = sys.second(0, 0);
@@ -392,7 +440,7 @@ function temporelle(net, sys, sondes, { duree, pas, regime = "demarrage" }, aver
     const gamma = 2 - Math.SQRT2, c1 = 1 / (gamma * (2 - gamma)), c0 = (1 - gamma) ** 2 * c1;
     let x = x0, etats = e0, sature = false;
     const parC = (v) => { const r = new Float64Array(n); for (let i = 0; i < n; i++) if (dynamique[i]) { let s = 0; for (let j = 0; j < n; j++) s += C[i * n + j] * v[j]; r[i] = s; } return r; };
-    const courantDiodes = (v, r) => { for (const d of sys.diodes) { const u = tension(v, d.a) - tension(v, d.b), i = d.Is * Math.expm1(u / d.nVt) + GMIN * u; if (d.a >= 0) r[d.a] += i; if (d.b >= 0) r[d.b] -= i; } };
+    const courantDiodes = (v, r) => { for (const d of sys.diodes) { const u = tension(v, d.a) - tension(v, d.b), i = courantJonction(d, u); if (d.a >= 0) r[d.a] += GMIN * u; if (d.b >= 0) r[d.b] -= GMIN * u; for (const t of d.trajets) { if (t.a >= 0) r[t.a] += t.k * i; if (t.b >= 0) r[t.b] -= t.k * i; } } };
     const avancer = (alpha, b, depart) => { const s = solveur.resoudre(alpha, b, depart, etats); etats = s.etats; if (etats.some((e) => e !== 0)) sature = true; return s.x; };
     // Après un front : petit pas implicite, les condensateurs gardent leur charge et le reste s'ajuste.
     const recaler = (t, cote) => {
@@ -527,10 +575,10 @@ function frequentielle(net, sys, sondes, { fMin, fMax, pointsParDecade = 20 }, a
   if (sys.diodes.length || sys.aops.length) {
     const { x, etats } = pointDeRepos(net, sys, new Solveur(sys), avertissements);
     for (const d of sys.diodes) {
-      const g = d.Is * Math.exp((tension(x, d.a) - tension(x, d.b)) / d.nVt) / d.nVt + GMIN;
-      if (d.a >= 0) A[d.a * n + d.a] += g;
-      if (d.b >= 0) A[d.b * n + d.b] += g;
-      if (d.a >= 0 && d.b >= 0) { A[d.a * n + d.b] -= g; A[d.b * n + d.a] -= g; }
+      const g = d.Is * Math.exp((tension(x, d.a) - tension(x, d.b) - d.V0) / d.nVt) / d.nVt;
+      const poser = (i, k) => { if (i < 0) return; if (d.a >= 0) A[i * n + d.a] += k; if (d.b >= 0) A[i * n + d.b] -= k; };
+      poser(d.a, GMIN); poser(d.b, -GMIN);
+      for (const t of d.trajets) { poser(t.a, t.k * g); poser(t.b, -t.k * g); }
     }
     sys.aops.forEach((o, i) => {
       if (o.s >= 0) A[o.l * n + o.s] += etats[i] === 0 ? 1 / GAIN_AOP : 1;
@@ -611,11 +659,25 @@ export function simuler(montage) {
 
 // ---------- Multimètre, réglages automatiques, analyses en direct ----------
 
+const avecI0 = (j) => ({ ...j, I0: j.Is * Math.exp(-j.V0 / j.nVt) });
+/** Courant d'une diode, d'une DEL ou d'une Zener, de l'anode vers la cathode. */
+const dipole = (e, u) => jonctions(e).reduce((i, j) => i + (j.bornes[0] === 0 ? courantJonction(avecI0(j), u) : -courantJonction(avecI0(j), -u)), 0);
+/** Grandeurs d'un transistor au repos : v = tensions de base, de collecteur et d'émetteur. */
+function transistor(e, v) {
+  const entrant = [0, 0, 0], sens = e.type === "npn" ? 1 : -1;
+  for (const j of jonctions(e).map(avecI0)) { const i = courantJonction(j, v[j.bornes[0]] - v[j.bornes[1]]); for (const [a, b, k] of j.trajets) { entrant[a] += k * i; entrant[b] -= k * i; } }
+  const vbe = v[0] - v[2], vce = v[1] - v[2], be = sens * vbe > 0.4, bc = sens * (v[0] - v[1]) > 0.4;      // 0,4 V : une jonction de silicium commence à conduire
+  return { id: e.id, type: e.type, tension: vce, courant: entrant[1], puissance: vce * entrant[1] + vbe * entrant[0], convention: "recepteur",
+    vbe, ib: entrant[0], ie: -entrant[2], etat: be ? (bc ? "sature" : "lineaire") : bc ? "inverse" : "bloque" };
+}
+
 /**
  * Tensions des nœuds et courants des composants au repos (sources variables à leur décalage). Aucune sonde nécessaire.
  * convention "recepteur" : courant de la borne 1 (anode) vers la borne 2, puissance reçue.
  * convention "generateur" (sources, AOP) : courant sortant de la borne + (ou de la sortie), puissance fournie ; celle d'un AOP est null.
  * tension : borne 1 moins borne 2 ; pour un AOP, tension de sortie.
+ * Transistor : tension = VCE, courant = IC (entrant par le collecteur), et en plus vbe, ib, ie (sortant par l'émetteur), etat "bloque" | "lineaire" | "sature" | "inverse".
+ * Potentiomètre : courant entrant par la borne 1, puissance totale, et en plus curseur : tension du curseur par rapport à la borne 2.
  */
 export function multimetre(montage) {
   const net = netliste(montage), avertissements = [...net.avertissements];
@@ -633,9 +695,14 @@ export function multimetre(montage) {
     let ligne = sys.nv;
     const composants = net.elements.map((e) => {
       const branche = ["sourceTension", "bobine", "aop"].includes(e.type) ? x[ligne++] : 0, p = e.params;
+      if (e.type === "npn" || e.type === "pnp") return transistor(e, e.noeuds.map(v));
+      if (e.type === "potentiometre") {
+        const [v1, v2, vc] = e.noeuds.map(v), [r1, r2] = pistes(p), i1 = (v1 - vc) / r1, i2 = (vc - v2) / r2;
+        return { id: e.id, type: e.type, tension: v1 - v2, courant: i1, puissance: i1 * (v1 - vc) + i2 * (vc - v2), convention: "recepteur", curseur: vc - v2 };
+      }
       const u = e.type === "aop" ? v(e.noeuds[2]) : v(e.noeuds[0]) - v(e.noeuds[1]);
       const courant = {
-        resistance: () => u / p.R, condensateur: () => 0, bobine: () => branche, diode: () => p.Is * Math.expm1(u / (p.n * VT)),
+        resistance: () => u / p.R, condensateur: () => 0, bobine: () => branche, interrupteur: () => (p.ferme ? u / R_FERME : u * G_OUVERT), diode: () => dipole(e, u), del: () => dipole(e, u), zener: () => dipole(e, u),
         sourceTension: () => -branche, sourceCourant: () => p.I, aop: () => -branche,
       }[e.type]() + 0;
       const generateur = ["sourceTension", "sourceCourant", "aop"].includes(e.type);
@@ -657,7 +724,7 @@ const frequences = (montage) => (montage.composants ?? []).filter((c) => c.type 
  * (moins si une autre source est bien plus rapide : il faut assez de points pour elle). Sinon : cinq constantes de temps, depuis le démarrage.
  */
 export function reglageTemps(montage, duree = null) {
-  const f = frequences(montage), R = positifs(montage, "resistance", "R"), C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L");
+  const f = frequences(montage), R = [...positifs(montage, "resistance", "R"), ...positifs(montage, "potentiometre", "R")], C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L");
   const constantes = [...R.flatMap((r) => C.map((c) => r * c)), ...R.flatMap((r) => L.map((l) => l / r))];
   const plafond = f.length ? POINTS_MAX * 0.04 / Math.max(...f) : Infinity;
   let calibre = duree > 0 ? duree / 10 : calibreAuto(f.length ? 3 / Math.min(...f) : constantes.length ? 5 * Math.max(...constantes) : 0.001, 10);
@@ -670,7 +737,7 @@ export function reglageTemps(montage, duree = null) {
 
 /** Fréquences de balayage : au moins une décade et demie de chaque côté des fréquences caractéristiques possibles du montage. */
 export function reglageBode(montage) {
-  const R = positifs(montage, "resistance", "R"), C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L"), T = 2 * Math.PI;
+  const R = [...positifs(montage, "resistance", "R"), ...positifs(montage, "potentiometre", "R")], C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L"), T = 2 * Math.PI;
   const f = [...R.flatMap((r) => [...C.map((c) => 1 / (T * r * c)), ...L.map((l) => r / (T * l))]), ...L.flatMap((l) => C.map((c) => 1 / (T * Math.sqrt(l * c))))];
   if (!f.length) return { fMin: 10, fMax: 1e5, pointsParDecade: 40 };
   const borne = (x) => Math.max(-3, Math.min(10, x));
@@ -685,9 +752,26 @@ export function voieDe(montage, sondeId) {
   return voies.get(sondeId) ?? null;
 }
 
-/** Plusieurs analyses du même montage : analyses = { repos: true, temporelle: { duree, pas }, frequentielle: { … } }. Ne lève jamais d'exception. */
+/** Valeurs d'un balayage, de min à max compris (2 à 9), réparties en rapport constant si log. */
+export function valeursBalayage(min, max, nombre = 5, log = false) {
+  const n = Math.min(9, Math.max(2, Math.round(nombre)));
+  if (!fini(min) || !fini(max) || min === max || (log && !(min > 0 && max > 0))) return [];
+  return Array.from({ length: n }, (_, k) => (k === 0 ? min : k === n - 1 ? max : Number((log ? min * (max / min) ** (k / (n - 1)) : min + (max - min) * k / (n - 1)).toPrecision(4))));
+}
+
+/**
+ * Plusieurs analyses du même montage : analyses = { repos: true, temporelle: { duree, pas }, frequentielle: { … } }. Ne lève jamais d'exception.
+ * balayage : { composant, param, valeurs, analyse: { type, … } } rend r.balayage = [{ valeur, resultat }], le montage n'est pas modifié.
+ */
 export function analyser(montage, analyses) {
   const r = {};
+  if (analyses.balayage) {
+    const { composant, param, valeurs, analyse } = analyses.balayage, type = analyse.type;
+    r.balayage = valeurs.slice(0, 9).map((valeur) => {
+      const m = { ...montage, composants: montage.composants.map((k) => (k.id === composant ? { ...k, params: { ...k.params, [param]: valeur } } : k)) };
+      return { valeur, resultat: analyser(m, { [type]: type === "repos" ? true : analyse })[type] };
+    });
+  }
   for (const type of ["repos", "temporelle", "frequentielle"]) {
     if (!analyses[type]) continue;
     try { r[type] = type === "repos" ? multimetre(montage) : simuler({ ...montage, analyse: { ...analyses[type], type } }); }

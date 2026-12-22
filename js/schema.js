@@ -12,6 +12,12 @@ const SYMBOLES = {
   bobine: "M-40 0h16a6 6 0 0 1 12 0a6 6 0 0 1 12 0a6 6 0 0 1 12 0a6 6 0 0 1 12 0h16",
   diode: "M-40 0h80M-11-12v24L11 0zM11-12v24",
   aop: "M-60-20h26M-60 20h26M36 0h24M-34-36v72L36 0zM-28-20h10M-28 20h10M-23 15v10",
+  potentiometre: "M-40 0h16M24 0h16M-24-9h48V9h-48zM0-40v29M-4-16l4 5 4-5",
+  interrupteur: "M-40 0h22M-18 0L16-14M18 0h22M-18 0h.01M18 0h.01", ferme: "M-40 0h22M-18 0H18M18 0h22M-18 0h.01M18 0h.01",
+  zener: "M-40 0h80M-11-12v24L11 0zM5-14l6 3v22l6 3",
+  del: "M-40 0h80M-11-12v24L11 0zM11-12v24M4-17l7-8M7-25h4v4M14-15l7-8M17-23h4v4",
+  npn: "M-40 0h28M-12-16v32M-12-7L20-24v-16M-12 7L20 24v16M9 24l11 0-6-9",
+  pnp: "M-40 0h28M-12-16v32M-12-7L20-24v-16M-12 7L20 24v16M-1 6l-11 1 7 8",
   sourceCourant: `${CERCLE}M0-18v36M-29-5l-6 5l6 5`,            // la flèche montre le courant qui sort par la borne +
   continue: "M-40 0h80M-18 0a18 18 0 1 0 36 0a18 18 0 1 0-36 0",
   sinus: `${CERCLE}M-10 0c3-9 7-9 10 0s7 9 10 0`,
@@ -30,6 +36,10 @@ const texte = (contenu, x, y, classe, ancre = "start") => creer("text", { x, y, 
 function valeurDe({ type, params: p = {} }) {
   switch (type) {
     case "resistance": return ecrireValeur(p.R, "Ω");
+    case "potentiometre": return `${ecrireValeur(p.R, "Ω")}, ${Math.round(100 * p.position)} %`;
+    case "interrupteur": return p.ferme ? "fermé" : "ouvert";
+    case "zener": return ecrireValeur(p.Vz, "V");
+    case "npn": case "pnp": return `β ${ecrireValeur(p.betaF)}`;
     case "condensateur": return ecrireValeur(p.C, "F");
     case "bobine": return ecrireValeur(p.L, "H");
     case "sourceCourant": return ecrireValeur(p.I, "A");
@@ -107,7 +117,7 @@ export function dessinerSchema(svg, montage, { selection = null, erreurs = [], v
 
   const pieces = creer("g"), textes = creer("g");
   for (const c of composants) {
-    const symbole = c.type === "sourceTension" ? SYMBOLES[c.params?.forme] ?? SYMBOLES.sinus : SYMBOLES[c.type];
+    const symbole = c.type === "sourceTension" ? SYMBOLES[c.params?.forme] ?? SYMBOLES.sinus : c.type === "interrupteur" && c.params?.ferme ? SYMBOLES.ferme : SYMBOLES[c.type];
     const X = c.x * PAS, Y = c.y * PAS;
     pieces.append(creer("g", { class: classe("s-composant", c.id), "data-id": c.id, transform: `translate(${X} ${Y}) rotate(${c.rotation || 0})` }, creer("path", { d: symbole })));
     if (c.type === "masse" || vignette) continue;
