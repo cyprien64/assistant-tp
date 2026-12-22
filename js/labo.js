@@ -2,9 +2,9 @@
 import { superposer, MONTAGES, PARAMS_DEFAUT, bornesDe, surFil, lireValeur, ecrireValeur, reglageTemps, reglageBode, voieDe, serieE } from "./circuit.js";
 import { creerSimulateur } from "./simulateur.js";
 import { mesurerSignal, dephasage, mesurerBode, lireCourbe } from "./instruments.js";
-import { PAS, dessinerSchema, composantSous } from "./schema.js";
+import { PAS, ajusterVue, zoomerVue, deplacerVue, dessinerSchema, actualiserValeurs, composantSous } from "./schema.js";
 import { calculerTableau } from "./calcul.js";
-import { dessiner, versPNG } from "./graphique.js";
+import { dessiner, actualiser, versPNG } from "./graphique.js";
 import * as stockage from "./stockage.js";
 import { onglets, repliable, feuille, grandEcran, surBascule } from "./coquille.js";
 import { T, L, COMPOSANTS, FORMES, OUTILS, LIMITES } from "./textes.js";
@@ -27,6 +27,7 @@ let tps = [];
 let pret = false;
 let onglet = "temporelle";
 let enGlissiere = false;      // la durée automatique attend la fin du geste, pour que l'on voie la courbe bouger
+let zones = { temps: {}, bode: null };   // parties visibles des graphiques, après un zoom
 let curseurs = { temps: null, bode: null };
 let sondeLue = null;          // courbe mesurée dans l'onglet Bode
 let surSchema = false;        // tensions et courants au repos écrits sur le schéma
@@ -100,12 +101,15 @@ function depuisModele(id) {
 function installer(m) {
   montage = m;
   montage.analyse = { ...ANALYSE_DEFAUT, ...montage.analyse };
-  selection = null; passe = []; futur = []; departFil = null; outil = "choisir"; resultat = {}; fautifs = [];
-  curseurs = { temps: null, bode: null }; sondeLue = null;
+  // Un composant réglable est déjà choisi : sa glissière est là, prête à faire bouger la courbe.
+  selection = montage.composants.find((c) => ["resistance", "condensateur"].includes(c.type))?.id ?? null;
+  passe = []; futur = []; departFil = null; outil = "choisir"; resultat = {}; fautifs = [];
+  curseurs = { temps: null, bode: null }; zones = { temps: {}, bode: null }; sondeLue = null;
   $("labo-nom").value = montage.titre ?? "";
   reglerAuto();
-  recentrer();
+  vueManuelle = false;
   rafraichir();
+  recentrer();
   ouvrirOnglet(["temporelle", "frequentielle", "repos"].includes(montage.analyse.type) ? montage.analyse.type : "temporelle", true);
 }
 
@@ -122,10 +126,11 @@ function preparer() {
     el("button", { type: "button", classe: "bouton", id: "labo-ajouter", "aria-expanded": "false", "aria-controls": "labo-composants", onclick: () => montrerPalette($("labo-ajouter").getAttribute("aria-expanded") !== "true") }, icone("plus", "interface"), el("span", {}, L.ajouter)),
     ...OUTILS.map(([id, nom]) => el("button", { type: "button", classe: "bouton", "data-outil": id, onclick: () => actionner(id) }, icone(id === "sonde" ? "sonde" : `outil-${id}`), el("span", {}, nom))));
   $("labo-composants").replaceChildren(...Object.entries(COMPOSANTS).map(([type, c]) => el("button", {
-    type: "button", classe: "bouton", "data-outil": `poser:${type}`, title: c.nom,
+    type: "button", classe: "touche", "data-outil": `poser:${type}`, title: c.nom,
     onclick: () => { if (performance.now() - finPose > 80) actionner(`poser:${type}`); },
     onpointerdown: (ev) => prendre(ev, type),
-  }, icone(type), el("span", {}, c.court ?? c.nom))));
+  }, icone(type === "sourceTension" ? "sourceTension-sinus" : type), el("span", {}, c.court ?? c.nom))));
+  for (const id of ["annuler", "retablir"]) document.querySelector(`[data-outil="${id}"]`).onclick = () => actionner(id);
   $("labo-limites").replaceChildren(...LIMITES.map((t) => el("li", {}, t)));
   const instruments = $("panneau-instruments");
   poserHauteur = feuille(instruments, () => { recentrer(true); redessinerCourbes(); });
@@ -212,54 +217,45 @@ function zoneLibre() {
     return { gauche: p.right - r.left + 8, haut: t.bottom - r.top + 8, droite: (replie ? r.right - 24 : i.left - 8) - r.left, bas: r.height - 24 };
   }
   const couvert = { poignee: 76, mi: r.height * 0.5, plein: r.height * 0.5 }[$("panneau-instruments").dataset.hauteur] ?? 0;   // hauteur d'arrivée, pas celle de l'animation
-  return { gauche: 8, haut: p.bottom - r.top + 4, droite: r.width - 8, bas: r.height - couvert - 8 };
+  const choix = $("panneau-choix").hidden ? 0 : $("panneau-choix").offsetHeight + 8;
+  return { gauche: 8, haut: p.bottom - r.top + 4, droite: r.width - 8, bas: r.height - couvert - choix - 8 };
 }
 
 /** Montre tout le montage dans la zone libre. doux : garde la vue choisie par l'utilisateur, à la même échelle. */
 function recentrer(doux = false) {
   const r = svg.getBoundingClientRect();
   if (!montage || !r.width) return;
-  if (doux === true && vueManuelle) {
-    const echelleVue = vue.largeur / (recentrer.largeur || r.width);
-    vue = { ...vue, largeur: r.width * echelleVue, hauteur: r.height * echelleVue };
+  if (doux && vueManuelle) {
+    const e = vue.largeur / (recentrer.largeur || r.width);
+    vue = { ...vue, largeur: r.width * e, hauteur: r.height * e };
   } else {
     vueManuelle = false;
-    const z = zoneLibre(), c = etendue(), l = Math.max(80, z.droite - z.gauche), h = Math.max(80, z.bas - z.haut);
-    const e = Math.max(c.largeur / l, c.hauteur / h, 1 / 44);      // pas de grille par pixel ; 44 px par pas au plus
-    vue = { x: c.x + c.largeur / 2 - (z.gauche + l / 2) * e, y: c.y + c.hauteur / 2 - (z.haut + h / 2) * e, largeur: r.width * e, hauteur: r.height * e };
+    const z = zoneLibre(), l = Math.max(80, z.droite - z.gauche), h = Math.max(80, z.bas - z.haut);
+    const cadre = montage.composants.length ? ajusterVue(montage, l / h) : { x: 0, y: 0, largeur: 18, hauteur: 18 * h / l };
+    const e = Math.max(cadre.largeur / l, 1 / 46), cx = cadre.x + cadre.largeur / 2, cy = cadre.y + cadre.hauteur / 2;   // 46 px par pas au plus
+    vue = { x: cx - (z.gauche + l / 2) * e, y: cy - (z.haut + h / 2) * e, largeur: r.width * e, hauteur: r.height * e };
   }
   recentrer.largeur = r.width;
   tracerSchema();
 }
 
-/** Cadre serré du montage, avec la place des textes. */
-function etendue() {
-  if (!montage.composants.length) return { x: 0, y: 0, largeur: 18, hauteur: 12 };
-  const xs = [], ys = [];
-  for (const c of montage.composants) for (const b of [...bornesDe(c), c]) { xs.push(b.x); ys.push(b.y); }
-  for (const f of montage.fils) { xs.push(f.x1, f.x2); ys.push(f.y1, f.y2); }
-  const debout = montage.composants.filter((c) => c.rotation % 180 && c.type !== "masse").map((c) => c.x + 5.5);
-  const x = Math.min(...xs) - 2, y = Math.min(...ys) - 2;
-  return { x, y, largeur: Math.max(...xs, ...debout) + 2 - x, hauteur: Math.max(...ys) + 2.5 - y };
-}
-
-function zoomer(facteur, cx, cy) {
-  const f = Math.max(6 / vue.largeur, Math.min(160 / vue.largeur, facteur));
-  vue = { x: cx - (cx - vue.x) * f, y: cy - (cy - vue.y) * f, largeur: vue.largeur * f, hauteur: vue.hauteur * f };
+/** facteur > 1 : grossir, en gardant le point (x, y) de la grille à sa place. */
+function zoomer(facteur, x, y) {
+  vue = zoomerVue(vue, Math.max(vue.largeur / 160, Math.min(vue.largeur / 6, facteur)), x, y);
   vueManuelle = true;
   tracerSchema();
 }
 const zoomerAuCentre = (f) => { const z = zoneLibre(), e = vue.largeur / svg.getBoundingClientRect().width; zoomer(f, vue.x + (z.gauche + z.droite) / 2 * e, vue.y + (z.haut + z.bas) / 2 * e); };
-$("vue-plus").onclick = () => zoomerAuCentre(0.8);
-$("vue-moins").onclick = () => zoomerAuCentre(1.25);
+$("vue-plus").onclick = () => zoomerAuCentre(1.25);
+$("vue-moins").onclick = () => zoomerAuCentre(0.8);
 $("vue-centrer").onclick = () => recentrer();
 
 svg.addEventListener("wheel", (ev) => {
   ev.preventDefault();
   const e = vue.largeur / svg.getBoundingClientRect().width, p = versGrille(ev), k = ev.deltaMode === 1 ? 16 : 1;
   // Pavé tactile : pincer zoome (ctrlKey), glisser à deux doigts déplace. Molette de souris : zoom.
-  if (ev.ctrlKey || (ev.deltaX === 0 && Math.abs(ev.deltaY * k) >= 100)) { zoomer(Math.exp(Math.max(-0.3, Math.min(0.3, ev.deltaY * k * (ev.ctrlKey ? 0.01 : 0.002)))), p.x, p.y); return; }
-  vue = { ...vue, x: vue.x + ev.deltaX * k * e, y: vue.y + ev.deltaY * k * e };
+  if (ev.ctrlKey || (ev.deltaX === 0 && Math.abs(ev.deltaY * k) >= 100)) { zoomer(Math.exp(-Math.max(-0.3, Math.min(0.3, ev.deltaY * k * (ev.ctrlKey ? 0.01 : 0.002)))), p.x, p.y); return; }
+  vue = deplacerVue(vue, ev.deltaX * k * e, ev.deltaY * k * e);
   vueManuelle = true;
   tracerSchema();
 }, { passive: false });
@@ -508,7 +504,7 @@ svg.addEventListener("pointermove", (ev) => {
   geste.bouge = true;
   if (geste.type === "grille") {
     const e = geste.vue.largeur / svg.getBoundingClientRect().width;
-    vue = { ...geste.vue, x: geste.vue.x - dx * e, y: geste.vue.y - dy * e };
+    vue = deplacerVue(geste.vue, -dx * e, -dy * e);
     vueManuelle = true;
     tracerSchema();
     return;
@@ -567,7 +563,7 @@ function prendre(ev, type) {
   bouton.setPointerCapture(ev.pointerId);
   const suivre = (e) => {
     if (!fantome && Math.hypot(e.clientX - x0, e.clientY - y0) < 8) return;
-    if (!fantome) { fantome = el("div", { classe: "fantome" }, icone(type)); document.body.append(fantome); if (!grandEcran()) montrerPalette(false); }
+    if (!fantome) { fantome = el("div", { classe: "fantome" }, icone(type === "sourceTension" ? "sourceTension-sinus" : type)); document.body.append(fantome); if (!grandEcran()) montrerPalette(false); }
     fantome.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   };
   const lacher = (e) => {
@@ -613,7 +609,11 @@ document.addEventListener("keydown", (ev) => {
 
 function tracerSchema() {
   dessinerSchema(svg, montage, { selection, erreurs: fautifs, vue, mesures: surSchema && resultat.repos?.ok ? resultat.repos : null });
-  svg.setAttribute("viewBox", `${vue.x * PAS} ${vue.y * PAS} ${vue.largeur * PAS} ${vue.hauteur * PAS}`);
+  // Le quadrillage est un fond en CSS : il suit la vue par ces trois variables.
+  const pas = svg.getBoundingClientRect().width / vue.largeur, plan = $("labo").style;
+  plan.setProperty("--pas", `${pas}px`);
+  plan.setProperty("--ox", `${-vue.x * pas}px`);
+  plan.setProperty("--oy", `${-vue.y * pas}px`);
   if (departFil) {
     const c = document.createElementNS(NS, "circle");
     for (const [k, v] of Object.entries({ class: "s-noeud s-selection", cx: departFil.x * PAS, cy: departFil.y * PAS, r: 7 })) c.setAttribute(k, v);
@@ -646,13 +646,14 @@ function afficherChoix(force = false) {
   choixPour = cle;
   zone.hidden = !selection;
   if (selection) zone.replaceChildren(...contenuChoix());
+  if (!grandEcran() && !geste) recentrer(true);   // le panneau couvre une partie du schéma
 }
 
 function contenuChoix() {
   const c = composant(selection), sonde = sondeDe(selection);
-  const bouton = (nom, icon, action) => el("button", { type: "button", classe: "bouton", title: nom, "aria-label": nom, onclick: action }, icone(...icon));
+  const bouton = (nom, icon, action) => el("button", { type: "button", classe: "bouton-icone", title: nom, "aria-label": nom, onclick: action }, icone(...icon));
   const tete = el("div", { classe: "panneau-tete" },
-    el("h2", {}, c ? `${c.id} · ${COMPOSANTS[c.type].nom}` : sonde ? sonde.nom : L.fil),
+    el("h2", {}, c ? `${c.id} · ${COMPOSANTS[c.type].court ?? COMPOSANTS[c.type].nom}` : sonde ? sonde.nom : L.fil),
     c ? bouton(L.tourner, ["outil-tourner"], tournerChoix) : null,
     c ? bouton(L.dupliquer, ["dupliquer", "interface"], dupliquerChoix) : null,
     bouton(L.effacer, ["outil-supprimer"], effacerChoix),
@@ -712,6 +713,7 @@ function reglage(id, [cle, nom, unite, g]) {
       ecrire(v);
       e = etendueGlissiere(v, g);
       curseur.value = pos(v);
+      curseur.style.setProperty("--p", pos(v) / 10);
       change();
     },
     onchange: () => { if (lireValeur(saisie.value) !== null) saisie.value = ecrireValeur(lire()); },
@@ -724,19 +726,19 @@ function reglage(id, [cle, nom, unite, g]) {
       enGlissiere = true;
       ecrire(val(Number(curseur.value)));
       montrer();
-      tracerSchema();
+      actualiserValeurs(svg, montage);
       simuler();
     },
-    onchange: () => { enGlissiere = false; e = etendueGlissiere(lire(), g); curseur.value = pos(lire()); commence = false; change(); },
+    onchange: () => { enGlissiere = false; e = etendueGlissiere(lire(), g); curseur.value = pos(lire()); montrer(); commence = false; change(); },
   });
-  const montrer = () => { saisie.value = ecrireValeur(lire()); erreur.hidden = true; saisie.removeAttribute("aria-invalid"); curseur.setAttribute("aria-valuetext", ecrireValeur(lire(), unite)); };
+  const montrer = () => { curseur.style.setProperty("--p", Math.max(0, Math.min(100, pos(lire()) / 10))); saisie.value = ecrireValeur(lire()); erreur.hidden = true; saisie.removeAttribute("aria-invalid"); curseur.setAttribute("aria-valuetext", ecrireValeur(lire(), unite)); };
   const voisine = (sens) => () => { commence = false; ecrire(serieE(lire(), g.serie, sens) ?? lire()); e = etendueGlissiere(lire(), g); curseur.value = pos(lire()); montrer(); change(); };
   montrer();
   return el("div", { classe: "glissiere" },
     el("span", { classe: "glissiere-nom" }, nom),
-    g.serie ? el("button", { type: "button", classe: "bouton", "aria-label": L.normaliseeAvant, title: L.normaliseeAvant, onclick: voisine(-1) }, icone("moins", "interface")) : null,
+    g.serie ? el("button", { type: "button", classe: "bouton-icone", "aria-label": L.normaliseeAvant, title: L.normaliseeAvant, onclick: voisine(-1) }, icone("moins", "interface")) : null,
     el("span", { classe: "glissiere-valeur" }, saisie, unite ? el("span", { classe: "glissiere-unite" }, unite) : null),
-    g.serie ? el("button", { type: "button", classe: "bouton", "aria-label": L.normaliseeApres, title: L.normaliseeApres, onclick: voisine(1) }, icone("plus", "interface")) : null,
+    g.serie ? el("button", { type: "button", classe: "bouton-icone", "aria-label": L.normaliseeApres, title: L.normaliseeApres, onclick: voisine(1) }, icone("plus", "interface")) : null,
     curseur, erreur);
 }
 
@@ -782,7 +784,7 @@ function reglerAuto() {
 
 /** 4,7 kΩ -> un grand nombre et une petite unité. */
 function chiffre(nom, x, unite, precision = 3) {
-  const texte = Number.isFinite(x) ? (unite === "°" || unite.startsWith("dB") ? `${ecrireNombre(Math.abs(x) < 1e-6 ? 0 : x, precision)} ${unite}` : ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(precision)), unite)) : L.nonMesurable;
+  const texte = Number.isFinite(x) ? (unite === "°" || unite.startsWith("dB") ? `${ecrireNombre(Math.round(x * 100) / 100 + 0, 4)} ${unite}` : ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(precision)), unite)) : L.nonMesurable;
   const k = texte.search(/[\s\u00a0\u202f][^\s\u00a0\u202f]*$/);
   return el("div", { classe: "chiffre" }, el("span", { classe: "chiffre-nom" }, nom),
     el("span", { classe: "chiffre-valeur" }, k < 0 ? texte : texte.slice(0, k)), k < 0 ? null : el("span", { classe: "chiffre-unite" }, texte.slice(k + 1)));
@@ -809,13 +811,17 @@ function mesuresSuperposees(grandeur) {
 const bouton = (texte, action, plus = {}) => el("button", { type: "button", classe: "bouton", onclick: action, ...plus }, texte);
 const barreExport = (dessin, suffixe) => [bouton(L.image, () => enregistrerImage(dessin, suffixe)), bouton(L.versTp, () => envoyerVersTp())];
 
+/** Pendant une glissière, les axes restent stables ; au relâcher, le graphique est redessiné. */
+const tracer = (dessin, options) => (enGlissiere ? actualiser : dessiner)(dessin, { remplir: true, ...options });
+
 // Oscilloscope
 
 function afficherTemps() {
   const r = resultat.temporelle, l = voies(r, "valeurs"), c = curseurs.temps;
-  dessiner($("svg-temps"), {
-    series: l, points: mesuresSuperposees("tension"), titreX: L.temps, titreY: L.tension, remplir: true,
-    curseurs: c ? [{ id: "A", x: c.A }, { id: "B", x: c.B }] : [], surCurseur: (id, x) => { c[id] = x; ecrireTemps(l); },
+  tracer($("svg-temps"), {
+    series: l, points: mesuresSuperposees("tension"), titreX: L.temps, uniteX: "s", titreY: L.tension, uniteY: "V", ...zones.temps,
+    surZone: (z) => { zones.temps = z ?? {}; afficherTemps(); },
+    curseurs: c ? [{ id: "A", nom: "A", x: c.A }, { id: "B", nom: "B", x: c.B }] : [], surCurseur: (id, x) => { c[id] = x; ecrireTemps(l); },
   });
   ecrireTemps(l);
   reglagesTemps();
@@ -849,7 +855,7 @@ function reglagesTemps() {
   const actif = $("reglages-temps").contains(document.activeElement) && document.activeElement.matches("input");
   reglagesFaits.temps = cle;
   if (actif) return;
-  const changer = (n) => { Object.assign(a, n); aSauver(); simuler(); };
+  const changer = (n) => { zones.temps = {}; Object.assign(a, n); aSauver(); simuler(); };
   const ouvert = $("reglages-temps").querySelector("details")?.open;
   $("reglages-temps").replaceChildren(
     el("div", { classe: "segment base-de-temps", role: "group", "aria-label": L.baseDeTemps },
@@ -869,10 +875,10 @@ function reglagesTemps() {
 function afficherBode() {
   const r = resultat.frequentielle, gains = voies(r, "gainDB"), phases = voies(r, "phase");
   if (!gains.some((v) => v.sondeId === sondeLue)) sondeLue = gains.at(-1)?.sondeId ?? null;
-  const c = curseurs.bode === null ? [] : [{ id: "f", x: curseurs.bode }];
-  const commun = { titreX: L.frequence, logX: true, remplir: true, curseurs: c, surCurseur: (_, x) => { curseurs.bode = x; ecrireBode(gains); } };
-  dessiner($("svg-gain"), { ...commun, series: gains, points: mesuresSuperposees("gainDB"), titreY: L.gain });
-  dessiner($("svg-phase"), { ...commun, series: phases, points: mesuresSuperposees("phase"), titreY: L.phase });
+  const c = curseurs.bode === null ? [] : [{ id: "f", nom: "", x: curseurs.bode }];
+  const commun = { titreX: L.frequence, uniteX: "Hz", logX: true, zoneX: zones.bode, surZone: (z) => { zones.bode = z?.zoneX ?? null; afficherBode(); }, curseurs: c, surCurseur: (_, x) => { curseurs.bode = x; ecrireBode(gains); } };
+  tracer($("svg-gain"), { ...commun, series: gains, points: mesuresSuperposees("gainDB"), titreY: L.gain, uniteY: "dB" });
+  tracer($("svg-phase"), { ...commun, series: phases, points: mesuresSuperposees("phase"), titreY: L.phase, uniteY: "°" });
   ecrireBode(gains);
   reglagesBode();
 }
@@ -881,7 +887,7 @@ function ecrireBode(gains) {
   const { axe } = resultat.frequentielle, v = gains.find((x) => x.sondeId === sondeLue);
   if (!v) { $("mesures-bode").replaceChildren(); return; }
   const m = mesurerBode(axe, v.valeurs, v.serie.phase), f = curseurs.bode;
-  const contenu = f !== null ? [chiffre(L.curseur, f, "Hz"), chiffre(L.gain.replace(" (dB)", ""), lireCourbe(axe, v.valeurs, f, { log: true }), "dB"), chiffre(L.phase.replace(" (°)", ""), lireCourbe(axe, v.serie.phase, f, { log: true }), "°")]
+  const contenu = f !== null ? [chiffre(L.curseur, f, "Hz"), chiffre(L.gain, lireCourbe(axe, v.valeurs, f, { log: true }), "dB"), chiffre(L.phase, lireCourbe(axe, v.serie.phase, f, { log: true }), "°")]
     : [...m.coupures.map((c) => chiffre(L.coupure[c.sens], c.f, "Hz")), chiffre(L.gainMax, m.gainMax, "dB"),
       Math.abs(m.penteBas ?? 0) > 1 ? chiffre(L.penteBas, m.penteBas, "dB/déc") : null, Math.abs(m.penteHaut ?? 0) > 1 ? chiffre(L.penteHaut, m.penteHaut, "dB/déc") : null,
       m.bande ? chiffre(L.bande, m.bande, "Hz") : null, m.qualite ? chiffre(L.qualite, m.qualite, "") : null].filter(Boolean);
@@ -970,10 +976,10 @@ function afficherMesures() {
   const zone = $("labo-mesures"), m = montage.mesures, tp = tps.find((t) => t.id === m?.tpId);
   if (!zone.contains(document.activeElement)) zone.replaceChildren(...choixMesures(m, tp));
   const c = tp ? pointsMesures() : null, r = c && simulationDe(c.grandeur), dessin = $("svg-comparaison");
-  dessin.toggleAttribute("hidden", !r?.ok);
+  $("ecran-comparaison").hidden = !r?.ok;
   if (!r?.ok) { $("labo-ecarts").replaceChildren(...(c && r ? [el("p", { classe: "vide" }, L.pasDeCourbe)] : [])); return; }
   const f = c.grandeur !== "tension", cle = f ? c.grandeur : "valeurs";
-  dessiner(dessin, { series: voies(r, cle).filter((v) => v.sondeId === c.sondeId), points: c.points.filter((p) => !f || p.x > 0), titreX: f ? L.frequence : L.temps, titreY: L.grandeurs[c.grandeur], logX: f, remplir: true });
+  tracer(dessin, { series: voies(r, cle).filter((v) => v.sondeId === c.sondeId), points: c.points.filter((p) => !f || p.x > 0), titreX: f ? L.frequence : L.temps, uniteX: f ? "Hz" : "s", titreY: { tension: L.tension, gainDB: L.gain, phase: L.phase }[c.grandeur], uniteY: c.unite, logX: f });
   afficherEcarts(c);
 }
 

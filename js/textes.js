@@ -142,7 +142,7 @@ export const T = {
 // champs : [clé, nom, unité, glissière]. Glissière "log" (décades), "lin" (de min à max) ou "signe" (symétrique autour de zéro).
 export const COMPOSANTS = {
   resistance: { nom: "Résistance", prefixe: "R", champs: [["R", "Résistance", "Ω", { genre: "log", serie: "E12" }]] },
-  condensateur: { nom: "Condensateur", prefixe: "C", champs: [["C", "Capacité", "F", { genre: "log", serie: "E12" }]] },
+  condensateur: { nom: "Condensateur", court: "Condens.", prefixe: "C", champs: [["C", "Capacité", "F", { genre: "log", serie: "E12" }]] },
   bobine: { nom: "Bobine", prefixe: "L", champs: [["L", "Inductance", "H", { genre: "log", serie: "E12" }]] },
   sourceTension: { nom: "Source de tension", court: "Source U", prefixe: "V", champs: [["amplitude", "Amplitude", "V", { genre: "lin", min: 0, max: 10 }], ["frequence", "Fréquence", "Hz", { genre: "log" }], ["decalage", "Décalage", "V", { genre: "signe", max: 10 }], ["phase", "Phase", "°", { genre: "signe", max: 180 }]] },
   sourceCourant: { nom: "Source de courant", court: "Source I", prefixe: "I", champs: [["I", "Courant", "A", { genre: "log" }]] },
@@ -153,7 +153,7 @@ export const COMPOSANTS = {
 
 export const FORMES = [["continue", "Continue"], ["sinus", "Sinus"], ["carre", "Carrée"], ["triangle", "Triangle"]];
 
-export const OUTILS = [["choisir", "Choisir"], ["fil", "Relier"], ["sonde", "Sonde"], ["annuler", "Annuler"], ["retablir", "Rétablir"]];
+export const OUTILS = [["choisir", "Choisir"], ["fil", "Relier"], ["sonde", "Sonde"]];
 
 export const LIMITES = [
   "Les AOP sont idéaux : gain très grand, sortie limitée aux tensions de saturation, sans limite de vitesse ni de courant. Quatre au plus par montage.",
@@ -186,18 +186,18 @@ export const L = {
   normaliseeAvant: "Valeur normalisée E12 plus petite",
   normaliseeApres: "Valeur normalisée E12 plus grande",
   valeurIllisible: "Valeur illisible. Exemples : 4,7k, 100n, 10m.",
-  temps: "Temps (s)",
-  frequence: "Fréquence (Hz)",
-  tension: "Tension (V)",
-  gain: "Gain (dB)",
-  phase: "Phase (°)",
+  temps: "Temps",
+  frequence: "Fréquence",
+  tension: "Tension",
+  gain: "Gain",
+  phase: "Phase",
   pasDeCourbe: "Pas de courbe pour l'instant : le message sur le schéma dit quoi corriger.",
   pasDeMultimetre: "Pas de mesure pour l'instant : le message sur le schéma dit quoi corriger.",
   gainSansSource: "Le diagramme de Bode a besoin d'une source sinus, carrée ou triangle : c'est elle qui donne la référence.",
   sondesEnPlus: "Trois courbes au plus : retire une sonde pour voir les autres.",
   cac: "Crête à crête", efficace: "Efficace", moyenne: "Moyenne", freq: "Fréquence", dephasage: (n) => `Déphasage / ${n}`,
-  nonMesurable: "—",
-  coupure: { basse: "Coupure basse à −3 dB", haute: "Coupure haute à −3 dB" },
+  nonMesurable: "non mesurable",
+  coupure: { basse: "Coupure basse, −3 dB", haute: "Coupure haute, −3 dB" },
   sansCoupure: "Coupure à −3 dB : aucune dans la zone affichée",
   gainMax: "Gain maximal", penteBas: "Pente à gauche", penteHaut: "Pente à droite", bande: "Bande passante", qualite: "Facteur Q",
   courbeLue: "Courbe mesurée",

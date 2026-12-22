@@ -41,7 +41,7 @@ export function repliable(panneau, surChange = () => {}) {
   const poser = (ouvert) => {
     bouton.setAttribute("aria-expanded", String(ouvert));
     corps.hidden = !ouvert;
-    panneau.dataset.replie = String(!ouvert);
+    if (ouvert) delete panneau.dataset.replie; else panneau.dataset.replie = "true";
   };
   bouton.addEventListener("click", () => {
     const ouvert = bouton.getAttribute("aria-expanded") !== "true";
