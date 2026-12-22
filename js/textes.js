@@ -58,6 +58,7 @@ export const T = {
   ligne: (n) => `Ligne ${n}`,
   modifierColonne: (n) => `Modifier la colonne ${n}`,
   supprimerLigne: (n) => `Supprimer la ligne ${n}`,
+  confirmerCollage: "Ces valeurs vont remplacer des mesures déjà saisies. Continuer ?",
   confirmerLigne: (n) => `Supprimer la ligne ${n} et ses mesures ?`,
   confirmerColonne: (n) => `Supprimer la colonne « ${n} » et ses mesures ?`,
   calculee: "calculée",
