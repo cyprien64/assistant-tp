@@ -28,3 +28,4 @@ jobs:
           npm i --silent --ignore-scripts --no-save --no-package-lock playwright@1.65.1
           npx playwright install --with-deps chromium webkit > /dev/null
           node tests/navigateur.mjs chromium webkit
+          node tests/tactile.mjs

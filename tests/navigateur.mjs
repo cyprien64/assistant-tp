@@ -1,23 +1,9 @@
 // Parcours complet dans de vrais navigateurs : node tests/navigateur.mjs chromium webkit
-import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+import { playwright, servir } from "./serveur.mjs";
 
-const playwright = createRequire(import.meta.url)("playwright");
-const racine = fileURLToPath(new URL("..", import.meta.url));
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
-const serveur = createServer(async (req, res) => {
-  const chemin = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname));
-  try {
-    const corps = await readFile(join(racine, chemin === "/" ? "index.html" : chemin));
-    res.writeHead(200, { "content-type": TYPES[extname(chemin === "/" ? ".html" : chemin)] ?? (chemin === "/" ? "text/html" : "text/plain") }).end(corps);
-  } catch { res.writeHead(404).end(); }
-});
-await new Promise((ok) => serveur.listen(0, ok));
-const adresse = `http://localhost:${serveur.address().port}/`;
+const { adresse, serveur } = await servir();
 
 async function parcours(nom, ecran) {
   const navigateur = await playwright[nom].launch();
