@@ -1,0 +1,53 @@
+// Simulation en direct : le calcul se fait hors du fil principal, et seule la dernière demande compte.
+import { analyser } from "./circuit.js";
+
+const TROP_LONG = { code: "TROP_LONG", message: "Le calcul est trop long : réduis la durée affichée ou simplifie le montage.", composants: [] };
+const refus = (analyses, erreur) => Object.fromEntries(Object.keys(analyses).filter((k) => analyses[k]).map((k) => [k, { ok: false, erreurs: [erreur], avertissements: [], axe: [], unite: "", series: [], noeuds: [], composants: [] }]));
+
+/**
+ * surResultat({ numero, duree, repos, temporelle, frequentielle }) : seules les analyses demandées sont présentes.
+ * demander(montage, analyses) rend le numéro de la demande. Pendant un calcul, une nouvelle demande remplace celle qui attend ;
+ * au-delà de « patience » ms, le calcul en cours est abandonné. Un résultat d'un autre montage n'est jamais rendu.
+ */
+export function creerSimulateur({ surResultat, patience = 300, limite = 8000, ouvrir = () => new Worker(new URL("./simulateur-worker.js", import.meta.url), { type: "module" }) }) {
+  let ouvrier = null, enCours = null, attente = null, minuteur = 0, compteur = 0, sansOuvrier = false;
+
+  const lancer = () => {
+    clearTimeout(minuteur);
+    enCours = attente;
+    attente = null;
+    if (!enCours) return;
+    enCours.depart = performance.now();
+    if (!sansOuvrier && !ouvrier) {
+      try {
+        ouvrier = ouvrir();
+        ouvrier.onmessage = ({ data }) => { if (data.numero === enCours?.numero) finir(data.resultat); };
+        ouvrier.onerror = (e) => { e.preventDefault?.(); fermer(); sansOuvrier = true; attente ??= enCours; lancer(); };   // navigateur sans module dans un Worker : calcul sur place
+      } catch { sansOuvrier = true; }
+    }
+    const { numero, montage, analyses } = enCours;
+    if (sansOuvrier) { minuteur = setTimeout(() => finir(analyser(montage, analyses)), 0); return; }
+    ouvrier.postMessage({ numero, montage, analyses });
+    minuteur = setTimeout(() => { fermer(); finir(refus(analyses, TROP_LONG)); }, limite);
+  };
+  const fermer = () => { ouvrier?.terminate(); ouvrier = null; };
+  const finir = (resultat) => {
+    const { numero, montage, depart } = enCours, perime = attente && attente.montage.id !== montage.id;
+    lancer();
+    if (!perime) surResultat({ numero, duree: performance.now() - depart, ...resultat });
+  };
+
+  return {
+    demander(montage, analyses) {
+      attente = { numero: ++compteur, montage: structuredClone(montage), analyses: { ...analyses } };
+      if (!enCours) lancer();
+      else if (!sansOuvrier) {
+        clearTimeout(minuteur);
+        minuteur = setTimeout(() => { fermer(); lancer(); }, Math.max(0, enCours.depart + patience - performance.now()));
+      }
+      return compteur;
+    },
+    /** Oublie tout ce qui est demandé ou en cours : plus aucun résultat n'arrive. */
+    arreter() { clearTimeout(minuteur); fermer(); enCours = attente = null; },
+  };
+}

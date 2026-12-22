@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { lireCourbe, mesurerSignal, dephasage, mesurerBode, pente } from "../js/instruments.js";
+import { simuler, multimetre, reglageTemps, reglageBode, voieDe, analyser, serieE, MONTAGES } from "../js/circuit.js";
+import { creerSimulateur } from "../js/simulateur.js";
+import { valider } from "../js/stockage.js";
+
+const proche = (a, b, tol) => assert.ok(a !== null && Math.abs(a - b) <= tol, `${a} au lieu de ${b} (± ${tol})`);
+const charger = (id) => structuredClone(MONTAGES.find((m) => m.id === id).montage);
+const regler = (m, id, p) => { Object.assign(m.composants.find((c) => c.id === id).params, p); return m; };
+const axe = (duree, n) => Array.from({ length: n + 1 }, (_, k) => duree * k / n);
+
+test("oscilloscope : sinus, carré et triangle contre les valeurs exactes", () => {
+  const t = axe(0.00537, 2000), w = 2 * Math.PI * 1000;                   // nombre de périodes non entier
+  const s = mesurerSignal(t, t.map((x) => 1 + 2 * Math.sin(w * x + 0.4)));
+  proche(s.frequence, 1000, 0.05); proche(s.cac, 4, 1e-3); proche(s.moyenne, 1, 1e-4);
+  proche(s.efficace, Math.sqrt(1 + 2), 1e-3); proche(s.efficaceAC, Math.SQRT2, 1e-3);
+  const tri = mesurerSignal(t, t.map((x) => { const q = (x * 1000 + 0.1) % 1; return 3 * (q < 0.5 ? 4 * q - 1 : 3 - 4 * q); }));
+  proche(tri.efficace, 3 / Math.sqrt(3), 5e-3); proche(tri.moyenne, 0, 5e-3);
+  const carre = mesurerSignal(t, t.map((x) => ((x * 1000 + 0.1) % 1 < 0.5 ? 5 : -5)));
+  proche(carre.efficace, 5, 0.03); proche(carre.frequence, 1000, 3); assert.equal(carre.cac, 10);
+});
+
+test("oscilloscope : ce qui n'est pas mesurable vaut null", () => {
+  const t = axe(1, 100);
+  const c = mesurerSignal(t, t.map(() => 3));
+  assert.equal(c.frequence, null); proche(c.efficace, 3, 1e-12); assert.equal(c.cac, 0);
+  assert.equal(mesurerSignal(t, t.map((x) => 1 - Math.exp(-5 * x))).frequence, null);
+  assert.equal(mesurerSignal(t, t.map((x) => Math.sin(2 * Math.PI * x))).frequence, null);      // une seule période : rien à comparer
+  assert.equal(mesurerSignal(t, t, { debut: 0.5, fin: 2 }).cac, null);
+  assert.equal(mesurerSignal([], []).cac, null);
+  assert.equal(dephasage(t, t.map(() => 1), t).degres, null);
+  const s = t.map((x) => Math.sin(20 * Math.PI * x));
+  assert.equal(dephasage(t, s, t.map(() => 1)).degres, null);
+  assert.equal(lireCourbe(t, s, 1.2), null); assert.equal(lireCourbe([0, 1], [null, 2], 0.5), null);
+});
+
+test("RC à sa fréquence de coupure : −45° et gain 1/√2, en régime établi", () => {
+  const m = regler(charger("rc-passe-bas"), "V1", { frequence: 1 / (2 * Math.PI * 1e-4) });
+  const { duree } = reglageTemps(m), r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m, duree * 3) } });
+  const [e, s] = r.series.map((x) => x.valeurs), d = dephasage(r.axe, e, s);
+  proche(d.degres, -45, 0.1); proche(d.retard, 1 / d.frequence / 8, 1e-6);
+  proche(mesurerSignal(r.axe, s).cac / mesurerSignal(r.axe, e).cac, Math.SQRT1_2, 1e-3);
+  proche(Math.abs(dephasage(r.axe, e, e.map((v) => -v)).degres), 180, 1e-6);
+});
+
+const bode = (m) => { const r = simuler({ ...m, analyse: { type: "frequentielle", ...reglageBode(m) } }), s = r.series.at(-1); return { ...mesurerBode(r.axe, s.gainDB, s.phase), axe: r.axe, gain: s.gainDB }; };
+
+test("Bode : coupures, pentes, bande passante et facteur de qualité", () => {
+  const bas = bode(charger("rc-passe-bas")), fc = 1 / (2 * Math.PI * 1e-4);
+  assert.equal(bas.coupures.length, 1); assert.equal(bas.coupures[0].sens, "haute");
+  proche(bas.coupures[0].f, fc, fc * 2e-3); proche(bas.coupures[0].phase, -45, 0.1);
+  proche(bas.penteBas, 0, 0.1); proche(bas.penteHaut, -20, 0.1); assert.equal(bas.bande, null);
+  proche(pente(bas.axe, bas.gain, 1e4, 1e5), -20, 0.2);
+  const haut = bode(charger("rc-passe-haut"));
+  assert.equal(haut.coupures[0].sens, "basse"); proche(haut.coupures[0].f, fc, fc * 2e-3); proche(haut.penteBas, 20, 0.1);
+  // RLC série, tension aux bornes de R : passe-bande, f0 = 1/(2π√LC), Q = √(L/C)/R
+  const rlc = charger("rlc-serie"), [r, , c] = ["R1", "L1", "C1"].map((id) => rlc.composants.find((x) => x.id === id));
+  [r.type, c.type, r.params, c.params] = ["condensateur", "resistance", { C: 1e-7 }, { R: 100 }];
+  const b = bode(rlc), f0 = 1 / (2 * Math.PI * Math.sqrt(1e-9));
+  assert.deepEqual(b.coupures.map((x) => x.sens), ["basse", "haute"]);
+  proche(b.fMax, f0, f0 * 0.01); proche(b.gainMax, 0, 0.01); proche(b.qualite, Math.sqrt(0.01 / 1e-7) / 100, 0.03);
+  // Gain encore croissant au bord : pas de fausse coupure.
+  const f = [1, 10, 100, 1000];
+  assert.deepEqual(mesurerBode(f, [60, 40, 20, 0]).coupures, []);
+  assert.deepEqual(mesurerBode(f, [null, null, null, null]).gainMax, null);
+});
+
+test("multimètre : lois des nœuds et bilan de puissance", () => {
+  const m = charger("pont-diviseur");
+  m.sondes = [];
+  const r = multimetre(m), de = (id) => r.composants.find((c) => c.id === id), i = 10 / 3200;
+  assert.ok(r.ok);
+  proche(de("R1").courant, i, 1e-9); proche(de("V1").courant, i, 1e-9); proche(de("R2").tension, 2200 * i, 1e-6);
+  proche(de("V1").puissance, de("R1").puissance + de("R2").puissance, 1e-9);
+  assert.equal(r.noeuds.length, 3); assert.equal(r.noeuds.find((n) => n.masse).tension, 0);
+  const aop = multimetre(regler(charger("aop-inverseur"), "V1", { forme: "continue", amplitude: 1 })), U = aop.composants.find((c) => c.id === "U1");
+  proche(U.tension, -10, 1e-3); proche(U.courant, -1e-3, 1e-6); assert.equal(U.puissance, null);
+  const l = charger("rlc-serie"); regler(l, "V1", { forme: "continue", amplitude: 5 });
+  Object.assign(l.composants.find((c) => c.id === "C1"), { type: "resistance", params: { R: 900 } });
+  proche(multimetre(l).composants.find((c) => c.id === "L1").courant, 5e-3, 1e-8);
+  assert.equal(multimetre({ composants: [] }).ok, false);
+});
+
+test("réglages automatiques : tous les montages simulables, en moins de 50 ms", () => {
+  for (const { id, montage } of MONTAGES) {
+    const analyses = { repos: true, temporelle: reglageTemps(montage), ...(id === "pont-diviseur" ? {} : { frequentielle: reglageBode(montage) }) };
+    analyser(montage, analyses);
+    const durees = [];
+    for (let k = 0; k < 5; k++) { const t = performance.now(), r = analyser(montage, analyses); durees.push(performance.now() - t); for (const [type, x] of Object.entries(r)) assert.ok(x.ok, `${id} ${type} ${JSON.stringify(x.erreurs)}`); }
+    assert.ok(Math.min(...durees) < 50, `${id} : ${Math.min(...durees)} ms`);
+  }
+  const rapide = reglageTemps({ composants: [{ type: "sourceTension", params: { forme: "sinus", frequence: 1 } }, { type: "sourceTension", params: { forme: "sinus", frequence: 1e3 } }] });
+  assert.ok(rapide.pas > 0 && rapide.duree / rapide.pas <= 20000.5);
+});
+
+test("voies : la couleur d'une sonde ne change pas quand une autre disparaît", () => {
+  const m = { sondes: [{ id: "S1" }, { id: "S2", voie: 2 }, { id: "S3" }, { id: "S4" }] };
+  assert.deepEqual(m.sondes.map((s) => voieDe(m, s.id)), [1, 2, 3, null]);
+  m.sondes.shift();
+  assert.equal(voieDe(m, "S2"), 2);
+  const p = charger("rc-passe-bas"); p.sondes[1].voie = 3; p.sondes[0].voie = 9;
+  assert.deepEqual(valider(p).sondes.map((s) => s.voie), [undefined, 3]);
+});
+
+test("simulation en direct : dernière demande gagnante, abandon, repli sans Worker", async () => {
+  const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms)), ouverts = [];
+  const faux = (lent) => () => { const o = { recu: [], fini: false, postMessage(m) { this.recu.push(m.numero); if (!lent.has(m.numero)) setTimeout(() => this.fini || this.onmessage({ data: { numero: m.numero, resultat: { repos: m.numero } } }), 5); }, terminate() { this.fini = true; } }; ouverts.push(o); return o; };
+  let recus = [];
+  let s = creerSimulateur({ surResultat: (r) => recus.push(r.repos), ouvrir: faux(new Set()) });
+  for (let k = 0; k < 5; k++) s.demander({ id: "a" }, { repos: true });
+  await attendre(40);
+  assert.deepEqual(recus, [1, 5]); assert.equal(ouverts.length, 1);
+  recus = []; s.demander({ id: "a" }, { repos: true }); s.demander({ id: "b" }, { repos: true });
+  await attendre(40);
+  assert.deepEqual(recus, [7], "jamais la courbe du montage précédent");
+  recus = []; s.demander({ id: "b" }, { repos: true }); s.arreter();
+  await attendre(20); assert.deepEqual(recus, []);
+  // Calcul bloqué : abandonné dès qu'une nouvelle demande attend depuis « patience » ms, ou à la limite.
+  recus = []; s = creerSimulateur({ surResultat: (r) => recus.push(r.repos), patience: 20, limite: 60, ouvrir: faux(new Set([1, 3])) });
+  s.demander({ id: "a" }, { repos: true }); s.demander({ id: "a" }, { repos: true });
+  await attendre(50); assert.deepEqual(recus, [2]);
+  s.demander({ id: "a" }, { repos: true });
+  await attendre(90); assert.equal(recus[1].erreurs[0].code, "TROP_LONG");
+  // Sans Worker, le calcul se fait sur place.
+  const resultat = await new Promise((ok) => creerSimulateur({ surResultat: ok, ouvrir: () => { throw new Error("absent"); } }).demander(charger("pont-diviseur"), { repos: true }));
+  assert.ok(resultat.repos.ok);
+});
+
+test("valeurs normalisées : plus proche, suivante, précédente, changement de décade", () => {
+  assert.deepEqual([serieE(1000), serieE(1050), serieE(4.8e3), serieE(9.5e-8)], [1000, 1000, 4700, 1e-7]);
+  assert.deepEqual([serieE(1000, "E12", 1), serieE(1000, "E12", -1), serieE(8200, "E12", 1), serieE(1e-7, "E24", -1), serieE(5e3, "E24", 1)], [1200, 820, 10000, 9.1e-8, 5100]);
+  assert.deepEqual([serieE(0), serieE(-3), serieE(NaN), serieE(1, "E7")], [null, null, null, null]);
+});

@@ -147,7 +147,7 @@ export function valider(o) {
         return { id: cle(c.id), type: c.type, x: c.x, y: c.y, rotation: [90, 180, 270].includes(c.rotation) ? c.rotation : 0, params: plat(c.params) };
       }),
       fils: liste(o.fils, 2000, "fils").map(({ x1, y1, x2, y2 }) => { exiger([x1, y1, x2, y2].every(Number.isInteger), "fil"); return { x1, y1, x2, y2 }; }),
-      sondes: liste(o.sondes, 50, "sondes").map((s) => { exiger(cle(s.id) && Number.isInteger(s.x) && Number.isInteger(s.y), "sonde"); return { id: cle(s.id), nom: texte(s.nom, 80), x: s.x, y: s.y }; }),
+      sondes: liste(o.sondes, 50, "sondes").map((s) => { exiger(cle(s.id) && Number.isInteger(s.x) && Number.isInteger(s.y), "sonde"); return { id: cle(s.id), nom: texte(s.nom, 80), x: s.x, y: s.y, ...([1, 2, 3].includes(s.voie) ? { voie: s.voie } : {}) }; }),
       analyse: { type: "repos", ...plat(o.analyse) },
       mesures: objet(o.mesures) ? plat(o.mesures) : null,
     };

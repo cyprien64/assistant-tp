@@ -60,6 +60,19 @@ async function parcours(nom, ecran) {
       });
     });
     assert.deepEqual([...new Set(montages)], [true], "montages prêts");
+
+    // Simulation en direct dans un vrai Worker : cent changements de suite, seul le dernier compte à la fin.
+    const direct = await page.evaluate(async () => {
+      const { MONTAGES } = await import("./js/circuit.js"), { creerSimulateur } = await import("./js/simulateur.js");
+      const montage = structuredClone(MONTAGES[0].montage);
+      return new Promise((ok, ko) => {
+        setTimeout(() => ko(new Error("aucun résultat")), 10000);
+        let recus = 0, dernier = 0;
+        const s = creerSimulateur({ surResultat: (r) => { recus++; if (r.numero === dernier) ok({ recus, tension: r.repos.composants.find((c) => c.id === "R2").tension }); } });
+        for (let k = 1; k <= 100; k++) { montage.composants.find((c) => c.id === "R2").params.R = 100 * k; dernier = s.demander(montage, { repos: true }); }
+      });
+    });
+    assert.ok(direct.recus < 10 && Math.abs(direct.tension - 10 * 10000 / 11000) < 1e-6, "simulation en direct");
     assert.deepEqual(erreurs, [], "aucune erreur dans la console");
 
     if (nom === "chromium") {      // la coupure du réseau n'est pas simulée de façon fiable avec WebKit

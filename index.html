@@ -226,55 +226,89 @@
     </section>
   </div>
 
-  <!-- LABO -->
-  <section id="labo" class="page" aria-labelledby="labo-titre" hidden>
-    <h1 id="labo-titre">Labo</h1>
-    <p>Construis un montage, simule-le, puis compare la courbe à tes mesures.</p>
-    <div class="carte labo-choix">
-      <label class="champ">Montage prêt à charger <select id="labo-modele"></select></label>
-      <label class="champ">Mes montages <select id="labo-montages"></select></label>
-      <label class="champ">Nom du montage <input type="text" id="labo-nom" autocomplete="off"></label>
-      <button type="button" class="bouton" id="labo-exporter">Sauvegarder dans un fichier</button>
-      <button type="button" class="bouton bouton-danger" id="labo-supprimer-montage">Supprimer ce montage</button>
+  <!-- LABO : le schéma remplit l'écran, les panneaux flottent dessus -->
+  <section id="labo" class="plan" aria-labelledby="labo-titre" hidden>
+    <h1 id="labo-titre" class="visuellement-cache">Labo</h1>
+    <svg id="svg-schema" class="plan-fond" tabindex="0" role="application" aria-label="Schéma du montage. Flèches pour déplacer l'élément choisi, R pour tourner, D pour dupliquer, Suppr pour effacer."></svg>
+
+    <div class="panneau labo-tete">
+      <button type="button" class="bouton" id="labo-montages"><svg aria-hidden="true"><use href="icons/interface.svg#menu"/></svg><span>Montages</span></button>
+      <input type="text" id="labo-nom" class="labo-nom" aria-label="Nom du montage" autocomplete="off">
+      <span id="labo-etat" class="labo-etat" role="status"></span>
     </div>
 
-    <div class="labo-corps">
-      <div class="palette" role="toolbar" aria-label="Composants et outils">
-        <div id="labo-outils" class="palette-outils"></div>
-        <div id="labo-composants" class="palette-composants"></div>
-      </div>
-      <div class="carte labo-schema">
-        <p id="labo-consigne" class="aide" role="status"></p>
-        <svg id="svg-schema" tabindex="0" role="application" aria-label="Schéma du montage. Flèches pour déplacer l'élément choisi, R pour tourner, Suppr pour effacer."></svg>
-      </div>
-      <div class="reglages carte" id="labo-reglages"></div>
+    <div class="panneau palette" role="toolbar" aria-label="Outils et composants">
+      <div id="labo-outils" class="palette-outils"></div>
+      <div id="labo-composants" class="palette-composants"></div>
     </div>
 
-    <section class="carte" aria-labelledby="analyse-titre">
-      <h2 id="analyse-titre">Simulation</h2>
-      <div id="labo-analyse" class="labo-analyse"></div>
-      <button type="button" class="bouton bouton-principal" id="labo-simuler">Simuler</button>
+    <div class="labo-annonces">
       <div id="labo-messages"></div>
-      <div id="labo-resultats" hidden>
-        <div id="labo-repos"></div>
-        <figure id="labo-figure-1"><figcaption></figcaption><svg id="svg-labo-1" role="img"></svg></figure>
-        <figure id="labo-figure-2"><figcaption></figcaption><svg id="svg-labo-2" role="img"></svg></figure>
+      <p id="labo-consigne" class="puce" role="status" hidden></p>
+    </div>
+
+    <section class="panneau reglages" id="panneau-choix" aria-label="Élément choisi" hidden></section>
+
+    <div class="panneau labo-vue" role="toolbar" aria-label="Zoom du schéma">
+      <button type="button" class="bouton" id="vue-plus" aria-label="Agrandir le schéma"><svg aria-hidden="true"><use href="icons/interface.svg#plus"/></svg></button>
+      <button type="button" class="bouton" id="vue-moins" aria-label="Réduire le schéma"><svg aria-hidden="true"><use href="icons/interface.svg#moins"/></svg></button>
+      <button type="button" class="bouton" id="vue-centrer" aria-label="Voir tout le schéma"><svg aria-hidden="true"><use href="icons/interface.svg#recentrer"/></svg></button>
+    </div>
+
+    <section class="panneau feuille instrument" id="panneau-instruments" data-hauteur="mi" aria-label="Instruments">
+      <button type="button" class="feuille-poignee" aria-label="Hauteur du panneau des instruments"></button>
+      <div class="panneau-tete">
+        <div class="onglets" id="labo-onglets" role="tablist" aria-label="Instruments">
+          <button type="button" role="tab" class="onglet" id="onglet-temporelle" data-onglet="temporelle" aria-controls="instrument-temporelle">Oscillo</button>
+          <button type="button" role="tab" class="onglet" id="onglet-frequentielle" data-onglet="frequentielle" aria-controls="instrument-frequentielle">Bode</button>
+          <button type="button" role="tab" class="onglet" id="onglet-repos" data-onglet="repos" aria-controls="instrument-repos">Multimètre</button>
+          <button type="button" role="tab" class="onglet" id="onglet-mesures" data-onglet="mesures" aria-controls="instrument-mesures">Mes mesures</button>
+        </div>
+        <button type="button" class="bouton" data-replier aria-label="Replier ou ouvrir les instruments"><svg aria-hidden="true"><use href="icons/interface.svg#replier"/></svg></button>
+      </div>
+      <div class="panneau-corps">
+        <div id="instrument-temporelle" role="tabpanel" aria-labelledby="onglet-temporelle">
+          <svg id="svg-temps" role="img" aria-label="Tensions en fonction du temps"></svg>
+          <div id="mesures-temps"></div>
+          <div id="reglages-temps" class="instrument-reglages"></div>
+        </div>
+        <div id="instrument-frequentielle" role="tabpanel" aria-labelledby="onglet-frequentielle" hidden>
+          <svg id="svg-gain" role="img" aria-label="Gain en fonction de la fréquence"></svg>
+          <div id="mesures-bode"></div>
+          <svg id="svg-phase" role="img" aria-label="Phase en fonction de la fréquence"></svg>
+          <div id="reglages-bode" class="instrument-reglages"></div>
+        </div>
+        <div id="instrument-repos" role="tabpanel" aria-labelledby="onglet-repos" hidden></div>
+        <div id="instrument-mesures" role="tabpanel" aria-labelledby="onglet-mesures" hidden>
+          <div id="labo-mesures"></div>
+          <svg id="svg-comparaison" role="img" aria-label="Mesures et courbe simulée" hidden></svg>
+          <div id="labo-ecarts"></div>
+        </div>
+        <p id="instrument-vide" class="vide" hidden></p>
+        <details class="instrument-limites"><summary>Limites de la simulation</summary><ul id="labo-limites"></ul></details>
       </div>
     </section>
-
-    <section class="carte" aria-labelledby="superposer-titre">
-      <h2 id="superposer-titre">Comparer à mes mesures</h2>
-      <div id="labo-mesures"></div>
-      <div id="labo-ecarts"></div>
-    </section>
-
-    <details class="carte">
-      <summary>Limites de la simulation</summary>
-      <ul id="labo-limites"></ul>
-    </details>
   </section>
 </main>
 <div id="alerte" class="notification message" role="alert" hidden></div>
+
+<!-- Montages : le montage ouvert, les montages enregistrés, les modèles -->
+<dialog id="dialogue-montages" class="dialogue-large" aria-labelledby="montages-titre">
+  <div class="page-tete"><h2 id="montages-titre">Montages</h2>
+    <button type="button" class="bouton" id="montages-fermer" aria-label="Fermer"><svg aria-hidden="true"><use href="icons/interface.svg#fermer"/></svg></button></div>
+  <h3>Montage ouvert</h3>
+  <div class="actions">
+    <button type="button" class="bouton" id="labo-dupliquer">Dupliquer</button>
+    <button type="button" class="bouton" id="labo-image">Image du schéma</button>
+    <button type="button" class="bouton" id="labo-exporter">Sauvegarder dans un fichier</button>
+    <button type="button" class="bouton bouton-danger" id="labo-supprimer-montage">Supprimer</button>
+  </div>
+  <h3>Commencer un montage</h3>
+  <div id="galerie-modeles" class="galerie"></div>
+  <h3>Mes montages</h3>
+  <p id="montages-vide" class="vide" hidden>Aucun montage enregistré. Dès que tu modifies un montage, il est gardé ici.</p>
+  <div id="galerie-montages" class="galerie"></div>
+</dialog>
 
 <!-- Réglages d'une colonne -->
 <dialog id="dialogue-colonne" aria-labelledby="colonne-titre">

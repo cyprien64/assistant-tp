@@ -20,6 +20,7 @@ let ligneAExclure = null;
 let importEnAttente = null;
 let urlsPhotos = [];
 let labo = null;
+let modeleAOuvrir;             // montage prêt à charger, choisi sur l'accueil
 let montageAOuvrir;            // montage importé, à montrer en arrivant dans le Labo
 
 // ---------- Enregistrement ----------
@@ -134,7 +135,9 @@ async function ouvrirLabo() {
     labo ??= await import("./labo.js");
     const id = montageAOuvrir;
     montageAOuvrir = undefined;
-    await labo.ouvrir(id);
+    const modele = modeleAOuvrir;
+    modeleAOuvrir = undefined;
+    await labo.ouvrir(id, modele);
   } catch (e) {
     console.error(e);
     alerter(T.laboIndisponible);
@@ -217,7 +220,8 @@ async function montrerTp() {
   $("tp-titre").value = tp.titre ?? "";
   $("tp-date").value = tp.date ?? "";
   $("tp-titre-affiche").textContent = tp.titre || T.sansTitre;
-  $("tp-fictif").hidden = !tp.fictif;
+  $("tp-fictif").hidden = !tp.fictif && !tp.simule;
+  $("tp-fictif").textContent = tp.simule ? T.simule : T.fictif;
   $("etat-enregistrement").textContent = "";
   caseActive = null;
   fermerImport();
@@ -252,6 +256,8 @@ async function lireFichier(champ) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(octets); }
   catch { return new TextDecoder("windows-1252").decode(octets); }   // CSV d'Excel
 }
+
+document.addEventListener("ouvrir-tp", async ({ detail }) => { messageArrivee = detail.message; await ouvrirTp(detail.id); });
 
 // ---------- 1. Mesures ----------
 
