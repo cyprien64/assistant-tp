@@ -510,6 +510,86 @@ export function simuler(montage) {
   }
 }
 
+// ---------- Multimètre, réglages automatiques, analyses en direct ----------
+
+/**
+ * Tensions des nœuds et courants des composants au repos (sources variables à leur décalage). Aucune sonde nécessaire.
+ * convention "recepteur" : courant de la borne 1 (anode) vers la borne 2, puissance reçue.
+ * convention "generateur" (sources, AOP) : courant sortant de la borne + (ou de la sortie), puissance fournie ; celle d'un AOP est null.
+ * tension : borne 1 moins borne 2 ; pour un AOP, tension de sortie.
+ */
+export function multimetre(montage) {
+  const net = netliste(montage), avertissements = [...net.avertissements];
+  const refus = (erreurs) => ({ ok: false, erreurs, avertissements, noeuds: [], composants: [] });
+  if (!net.ok) return refus(net.erreurs);
+  try {
+    const sys = assembler(net), { x, etats } = pointDeRepos(net, sys, new Solveur(sys), avertissements);
+    signalerSaturation(sys, etats, avertissements, "au point de repos");
+    if (!x.every(fini)) throw new Echec("PAS_DE_CONVERGENCE", "Le calcul a donné une valeur infinie : vérifie le montage.");
+    const v = (n) => tension(x, n - 1), utiles = new Set(net.elements.flatMap((e) => e.noeuds));
+    const noeuds = net.noeuds.filter((n) => utiles.has(n.id)).map((n) => {
+      const [px, py] = [...n.points].sort((a, b) => a[1] - b[1] || a[0] - b[0])[0];
+      return { id: n.id, masse: n.masse, x: px, y: py, tension: v(n.id) };
+    });
+    let ligne = sys.nv;
+    const composants = net.elements.map((e) => {
+      const branche = ["sourceTension", "bobine", "aop"].includes(e.type) ? x[ligne++] : 0, p = e.params;
+      const u = e.type === "aop" ? v(e.noeuds[2]) : v(e.noeuds[0]) - v(e.noeuds[1]);
+      const courant = {
+        resistance: () => u / p.R, condensateur: () => 0, bobine: () => branche, diode: () => p.Is * Math.expm1(u / (p.n * VT)),
+        sourceTension: () => -branche, sourceCourant: () => p.I, aop: () => -branche,
+      }[e.type]() + 0;
+      const generateur = ["sourceTension", "sourceCourant", "aop"].includes(e.type);
+      return { id: e.id, type: e.type, tension: u, courant, puissance: e.type === "aop" ? null : u * courant, convention: generateur ? "generateur" : "recepteur" };
+    });
+    return { ok: true, erreurs: [], avertissements, noeuds, composants };
+  } catch (e) {
+    if (e instanceof Echec) return refus([{ code: e.code, message: e.message, composants: e.composants }]);
+    throw e;
+  }
+}
+
+const positifs = (montage, type, cle) => (montage.composants ?? []).filter((c) => c.type === type).map((c) => c.params?.[cle]).filter((v) => v > 0 && fini(v));
+const frequences = (montage) => (montage.composants ?? []).filter((c) => c.type === "sourceTension" && c.params?.forme !== "continue").map((c) => c.params?.frequence).filter((f) => f > 0 && fini(f));
+
+/** Durée et pas adaptés au montage : trois périodes de la source la plus lente, ou cinq constantes de temps sans source variable. */
+export function reglageTemps(montage, duree = null) {
+  const f = frequences(montage), R = positifs(montage, "resistance", "R"), C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L");
+  const constantes = [...R.flatMap((r) => C.map((c) => r * c)), ...R.flatMap((r) => L.map((l) => l / r))];
+  const d = duree > 0 ? duree : f.length ? 3 / Math.min(...f) : constantes.length ? 5 * Math.max(...constantes) : 0.001;
+  const propre = L.length && C.length ? 2 * Math.PI * Math.sqrt(Math.min(...L) * Math.min(...C)) : Infinity;
+  const pas = Math.min(d / 1000, f.length ? 0.02 / Math.max(...f) : Infinity, Math.max(propre / 20, d / 5000));
+  return { duree: d, pas: d / Math.min(POINTS_MAX, Math.ceil(d / pas - 1e-9)) };
+}
+
+/** Fréquences de balayage : au moins une décade et demie de chaque côté des fréquences caractéristiques possibles du montage. */
+export function reglageBode(montage) {
+  const R = positifs(montage, "resistance", "R"), C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L"), T = 2 * Math.PI;
+  const f = [...R.flatMap((r) => [...C.map((c) => 1 / (T * r * c)), ...L.map((l) => r / (T * l))]), ...L.flatMap((l) => C.map((c) => 1 / (T * Math.sqrt(l * c))))];
+  if (!f.length) return { fMin: 10, fMax: 1e5, pointsParDecade: 40 };
+  const borne = (x) => Math.max(-3, Math.min(10, x));
+  return { fMin: 10 ** borne(Math.floor(Math.log10(Math.min(...f)) - 1.5)), fMax: 10 ** borne(Math.ceil(Math.log10(Math.max(...f)) + 1.5)), pointsParDecade: 40 };
+}
+
+/** Voie (1 à 3) d'une sonde : celle enregistrée dans sonde.voie, sinon la première libre dans l'ordre des sondes ; null au-delà de trois. */
+export function voieDe(montage, sondeId) {
+  const sondes = montage.sondes ?? [], voies = new Map(), prises = new Set();
+  for (const s of sondes) if ([1, 2, 3].includes(s.voie) && !prises.has(s.voie)) { voies.set(s.id, s.voie); prises.add(s.voie); }
+  for (const s of sondes) if (!voies.has(s.id)) { const v = [1, 2, 3].find((k) => !prises.has(k)); if (v) { voies.set(s.id, v); prises.add(v); } }
+  return voies.get(sondeId) ?? null;
+}
+
+/** Plusieurs analyses du même montage : analyses = { repos: true, temporelle: { duree, pas }, frequentielle: { … } }. Ne lève jamais d'exception. */
+export function analyser(montage, analyses) {
+  const r = {};
+  for (const type of ["repos", "temporelle", "frequentielle"]) {
+    if (!analyses[type]) continue;
+    try { r[type] = type === "repos" ? multimetre(montage) : simuler({ ...montage, analyse: { ...analyses[type], type } }); }
+    catch { r[type] = { ok: false, erreurs: [{ code: "INTERNE", message: "Le calcul a échoué sur ce montage.", composants: [] }], avertissements: [], axe: [], unite: "", series: [], noeuds: [], composants: [] }; }
+  }
+  return r;
+}
+
 // ---------- Comparaison aux mesures ----------
 
 /**
@@ -562,6 +642,20 @@ export function ecrireValeur(x, unite = "") {
   const a = Number(Math.abs(x).toPrecision(4));
   const [p, k] = [["G", 1e9], ["M", 1e6], ["k", 1e3], ["", 1], ["m", 1e-3], ["µ", 1e-6], ["n", 1e-9], ["p", 1e-12]].find(([, f]) => a >= f * 0.9999999) ?? ["p", 1e-12];
   return `${nombre(x / k)}${p || unite ? " " : ""}${p}${unite}`;
+}
+
+// Valeurs normalisées, norme CEI 60063.
+const SERIES = {
+  E12: [10, 12, 15, 18, 22, 27, 33, 39, 47, 56, 68, 82],
+  E24: [10, 11, 12, 13, 15, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 43, 47, 51, 56, 62, 68, 75, 82, 91],
+};
+/** Valeur normalisée la plus proche (sens 0, écart relatif), juste au-dessus (1) ou juste au-dessous (−1). null si la valeur n'est pas positive. */
+export function serieE(valeur, serie = "E12", sens = 0) {
+  if (!(valeur > 0) || !fini(valeur) || !SERIES[serie]) return null;
+  const d = Math.floor(Math.log10(valeur)), voisines = [d - 1, d, d + 1].flatMap((e) => SERIES[serie].map((m) => Number(`${m}e${e - 1}`)));
+  if (sens > 0) return voisines.find((v) => v > valeur * (1 + 1e-9));
+  if (sens < 0) return voisines.findLast((v) => v < valeur * (1 - 1e-9));
+  return voisines.reduce((a, b) => (Math.abs(Math.log(b / valeur)) < Math.abs(Math.log(a / valeur)) ? b : a));
 }
 
 // ---------- Montages prêts à charger ----------
