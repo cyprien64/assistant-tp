@@ -94,6 +94,34 @@ Les calculs vérifiés de la v1 restent. Toute donnée enregistrée avec la v1 d
 `.rail .rail-item .barre-bas .plan .panneau .panneau-tete .feuille .feuille-poignee .onglets .onglet .tuile .galerie .vignette .chiffre .chiffre-valeur .chiffre-unite .glissiere .segment .puce .bulle-aide .instrument .voie-1 .voie-2 .voie-3 .notification`
 Rubrique et onglet ouverts : `aria-current` ou `aria-selected`, jamais une classe à part. Thème : `html[data-theme="sombre"|"clair"]`.
 
+## Contrat ajouté par Technique
+```js
+// circuit.js
+multimetre(montage) -> { ok, erreurs, avertissements, noeuds: [{ id, masse, x, y, tension }], composants: [{ id, type, tension, courant, puissance, convention }] }
+//   au repos, sans sonde. convention "recepteur" : courant de la borne 1 vers la 2 ; "generateur" (sources, AOP) : courant fourni
+analyser(montage, { repos: true, temporelle: {…}, frequentielle: {…} }) -> { repos, temporelle, frequentielle }
+reglageTemps(montage, duree?) -> { duree, pas } ; reglageBode(montage) -> { fMin, fMax, pointsParDecade }
+voieDe(montage, sondeId) -> 1 | 2 | 3 | null      // sonde.voie, facultatif et enregistré ; sinon la première libre
+serieE(valeur, "E12" | "E24", sens -1 | 0 | 1) -> valeur normalisée
+// simulateur.js (Worker, dernière demande gagnante)
+creerSimulateur({ surResultat }) -> { demander(montage, analyses) -> numero, arreter() }
+//   surResultat({ numero, duree, repos, temporelle, frequentielle })
+// instruments.js (pur ; null si ce n'est pas mesurable)
+mesurerSignal(axe, valeurs, { debut, fin }) -> { min, max, cac, moyenne, efficace, efficaceAC, frequence, periode, fenetre }
+dephasage(axe, reference, valeurs) -> { degres, retard, frequence }      // négatif : la voie est en retard
+mesurerBode(axe, gainDB, phase) -> { gainMax, fMax, coupures: [{ f, sens: "basse" | "haute", phase }], penteBas, penteHaut, bande, qualite }
+pente(axe, gainDB, f1, f2) -> dB par décade ; lireCourbe(axe, valeurs, x, { log }) -> valeur
+// schema.js ; vue = { x, y, largeur, hauteur } en pas de grille, n'importe quel cadre
+dessinerSchema(svg, montage, { selection, erreurs, vue, vignette, mesures }) -> vue      // mesures : résultat de multimetre()
+ajusterVue(montage, ratio) ; zoomerVue(vue, facteur, x, y) ; deplacerVue(vue, dx, dy)
+actualiserValeurs(svg, montage, { mesures })      // pendant une glissière
+// graphique.js
+dessiner(svg, { …, uniteX, uniteY, zoneX, zoneY, remplir, vignette, curseurs: [{ id, x, nom }], surCurseur(id, x), surZone({ zoneX, zoneY } | null), surPoint(i) })
+//   series: [{ nom, points, voie }]. uniteX: "s" écrit « Temps (ms) » avec les bonnes graduations. surZone(null) : double-clic, tout revoir
+actualiser(svg, options)      // pendant une glissière : axes stables. Terminer par dessiner()
+```
+Classes ajoutées : `.s-mesure` (tension ou courant écrit sur le schéma), `.g-curseur` (groupe, focalisable) avec `.g-curseur-trait`, `.g-curseur-poignee` et un `text`, `.g-lecture` (rond posé sur chaque courbe, avec sa `.voie-n`).
+
 ## Définition de « fini » pour chaque lot
 1. **Parcours réels joués à la main**, en partant de zéro et sans l'exemple : par exemple construire un pont diviseur, saisir dix mesures, sortir un compte rendu. Mac 1440 × 900 et iPhone 390 × 844.
 2. Dans le Labo et le TP, le schéma ou le tableau et sa courbe sont visibles **en même temps sur Mac sans défiler**, et à un geste sur iPhone.
