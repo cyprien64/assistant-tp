@@ -79,6 +79,10 @@ async function essai(nom) {
     assert.deepEqual(await page.evaluate(() => T.points), [3], "point touché");
     assert.equal(await page.locator("#g .g-infobulle").getAttribute("visibility"), "visible");
 
+    // Écran d'oscilloscope : une graduation par division.
+    await page.evaluate(() => { T.zone = { zoneX: [0, 0.002], zoneY: [-2, 2], pasX: 0.0002, pasY: 0.5 }; T.dessiner(); });
+    assert.match(await axes(), /^0\|0,2\|0,4\|0,6.*\|2\|.*−1,5/, "graduations par division");
+
     // Schéma : vue imposée, valeurs mises à jour sans redessiner, vignettes sans texte.
     assert.equal(await page.evaluate(() => { T.schema({ x: -3.5, y: 1.2, largeur: 40, hauteur: 18 }); return document.querySelector("#s").getAttribute("viewBox"); }), "-70 24 800 360");
     assert.ok((await page.evaluate(() => { T.regler("R1", { R: 4700 }); return T.valeurs(); })).includes("4,7 kΩ"));

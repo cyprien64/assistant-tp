@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lireCourbe, mesurerSignal, dephasage, mesurerBode, pente } from "../js/instruments.js";
+import { lireCourbe, mesurerSignal, dephasage, mesurerBode, pente, calibreAuto, calibreVoisin } from "../js/instruments.js";
 import { simuler, multimetre, reglageTemps, reglageBode, voieDe, analyser, serieE, MONTAGES } from "../js/circuit.js";
 import { creerSimulateur } from "../js/simulateur.js";
 import { valider } from "../js/stockage.js";
@@ -37,11 +37,51 @@ test("oscilloscope : ce qui n'est pas mesurable vaut null", () => {
 
 test("RC à sa fréquence de coupure : −45° et gain 1/√2, en régime établi", () => {
   const m = regler(charger("rc-passe-bas"), "V1", { frequence: 1 / (2 * Math.PI * 1e-4) });
-  const { duree } = reglageTemps(m), r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m, duree * 3) } });
+  const r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m) } });
   const [e, s] = r.series.map((x) => x.valeurs), d = dephasage(r.axe, e, s);
   proche(d.degres, -45, 0.1); proche(d.retard, 1 / d.frequence / 8, 1e-6);
   proche(mesurerSignal(r.axe, s).cac / mesurerSignal(r.axe, e).cac, Math.SQRT1_2, 1e-3);
   proche(Math.abs(dephasage(r.axe, e, e.map((v) => -v)).degres), 180, 1e-6);
+});
+
+// Vraies valeurs en régime établi : gain 1/√(1 + (ωRC)²), déphasage −atan(ωRC), moyenne égale au décalage.
+test("régime établi : juste dès la première période affichée, même quand R·C dure cent périodes", () => {
+  for (const [R, decalage] of [[1e4, 0], [1e4, 2], [1e5, 2]]) {
+    const m = regler(regler(charger("rc-passe-bas"), "R1", { R }), "V1", { decalage }), x = 2 * Math.PI * 1000 * R * 1e-7, cac = 2 / Math.hypot(1, x);
+    const r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m) } }), [e, s] = r.series.map((v) => v.valeurs), mes = mesurerSignal(r.axe, s);
+    assert.equal(r.etabli, true); assert.equal(mes.etabli, true);
+    proche(mes.cac, cac, cac * 0.005); proche(mes.moyenne, decalage, 0.005 * cac); proche(mes.frequence, 1000, 0.5);
+    proche(dephasage(r.axe, e, s).degres, -Math.atan(x) * 180 / Math.PI, 0.1);
+    // Depuis le démarrage, avec un transitoire long : signalé, et rien de faux n'est affirmé.
+    const d = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m), regime: "demarrage" } }), us = d.series[1].valeurs, md = mesurerSignal(d.axe, us);
+    assert.deepEqual([md.etabli, md.frequence, dephasage(d.axe, d.series[0].valeurs, us).degres], [false, null, null]);
+  }
+  for (const { id, montage } of MONTAGES.filter((k) => k.id !== "pont-diviseur")) {
+    const r = simuler({ ...montage, analyse: { type: "temporelle", ...reglageTemps(montage) } }), f = montage.composants.find((c) => c.id === "V1").params.frequence;
+    assert.equal(r.etabli, true, id); assert.ok(!r.avertissements.some((a) => a.code === "PRECISION"), id);
+    for (const s of r.series) proche(mesurerSignal(r.axe, s.valeurs).frequence, f, f * 0.003);
+  }
+});
+
+test("régime établi non linéaire : redresseur avec condensateur, comparé à une longue attente", () => {
+  const m = charger("rc-passe-bas");
+  Object.assign(m.composants.find((c) => c.id === "R1"), { type: "diode", params: { Is: 2.52e-9, n: 1.752 } });
+  regler(m, "V1", { amplitude: 5 }); regler(m, "C1", { C: 1e-6 });
+  m.composants.push({ id: "R9", type: "resistance", x: 18, y: 9, rotation: 90, params: { R: 1e4 } });
+  m.fils.push({ x1: 14, y1: 4, x2: 18, y2: 4 }, { x1: 18, y1: 4, x2: 18, y2: 7 }, { x1: 18, y1: 11, x2: 18, y2: 13 }, { x1: 18, y1: 13, x2: 14, y2: 13 });
+  const r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m) } });
+  const long = simuler({ ...m, analyse: { type: "temporelle", duree: 0.1, pas: 1e-5 } });
+  assert.equal(r.etabli, true);
+  const a = mesurerSignal(r.axe, r.series[1].valeurs), b = mesurerSignal(long.axe, long.series[1].valeurs);
+  proche(a.moyenne, b.moyenne, 0.005); proche(a.cac, b.cac, 0.01);
+});
+
+test("intégrateur sans résistance de fuite : pas de régime établi unique, donc signalé", () => {
+  const m = charger("aop-integrateur");
+  m.composants = m.composants.filter((c) => c.id !== "R2");
+  const r = simuler({ ...m, analyse: { type: "temporelle", ...reglageTemps(m) } });
+  assert.ok(r.ok);
+  if (!r.etabli) assert.ok(r.avertissements.some((a) => a.code === "REGIME_TRANSITOIRE"));
 });
 
 const bode = (m) => { const r = simuler({ ...m, analyse: { type: "frequentielle", ...reglageBode(m) } }), s = r.series.at(-1); return { ...mesurerBode(r.axe, s.gainDB, s.phase), axe: r.axe, gain: s.gainDB }; };
@@ -60,6 +100,13 @@ test("Bode : coupures, pentes, bande passante et facteur de qualité", () => {
   const b = bode(rlc), f0 = 1 / (2 * Math.PI * Math.sqrt(1e-9));
   assert.deepEqual(b.coupures.map((x) => x.sens), ["basse", "haute"]);
   proche(b.fMax, f0, f0 * 0.01); proche(b.gainMax, 0, 0.01); proche(b.qualite, Math.sqrt(0.01 / 1e-7) / 100, 0.03);
+  // Résonances étroites, tension aux bornes de C : maximum Q/√(1 − 1/4Q²)
+  for (const R of [20, 2, 0.1]) {
+    const e = bode(regler(charger("rlc-serie"), "R1", { R })), Q = Math.sqrt(0.01 / 1e-7) / R;
+    proche(e.gainMax, 20 * Math.log10(Q / Math.sqrt(1 - 1 / (4 * Q * Q))), 0.05); proche(e.qualite, Q, Q * 0.01);
+    assert.ok(e.axe.length < 2500);
+  }
+  assert.deepEqual(mesurerBode([1, 10, 100, 1000, 1e4], [0, 1, 30, 1, 0]).qualite, null);
   // Gain encore croissant au bord : pas de fausse coupure.
   const f = [1, 10, 100, 1000];
   assert.deepEqual(mesurerBode(f, [60, 40, 20, 0]).coupures, []);
@@ -90,6 +137,8 @@ test("réglages automatiques : tous les montages simulables, en moins de 50 ms",
     for (let k = 0; k < 5; k++) { const t = performance.now(), r = analyser(montage, analyses); durees.push(performance.now() - t); for (const [type, x] of Object.entries(r)) assert.ok(x.ok, `${id} ${type} ${JSON.stringify(x.erreurs)}`); }
     assert.ok(Math.min(...durees) < 50, `${id} : ${Math.min(...durees)} ms`);
   }
+  const double = charger("aop-sommateur"); regler(double, "V1", { frequence: 50 }); regler(double, "V2", { forme: "sinus", amplitude: 1, frequence: 1e6 });
+  assert.ok(simuler({ ...double, analyse: { type: "temporelle", ...reglageTemps(double) } }).ok);
   const rapide = reglageTemps({ composants: [{ type: "sourceTension", params: { forme: "sinus", frequence: 1 } }, { type: "sourceTension", params: { forme: "sinus", frequence: 1e3 } }] });
   assert.ok(rapide.pas > 0 && rapide.duree / rapide.pas <= 20000.5);
 });
@@ -122,6 +171,12 @@ test("simulation en direct : dernière demande gagnante, abandon, repli sans Wor
   await attendre(50); assert.deepEqual(recus, [2]);
   s.demander({ id: "a" }, { repos: true });
   await attendre(90); assert.equal(recus[1].erreurs[0].code, "TROP_LONG");
+  // Calculs plus longs que la patience, pendant un geste continu : des courbes arrivent quand même.
+  recus = [];
+  s = creerSimulateur({ surResultat: (r) => recus.push(r.repos), patience: 20, ouvrir: () => { const o = { postMessage(m) { setTimeout(() => o.fini || o.onmessage({ data: { numero: m.numero, resultat: { repos: m.numero } } }), 35); }, terminate() { o.fini = true; } }; return o; } });
+  for (let k = 0; k < 40; k++) { s.demander({ id: "a" }, { repos: true }); await attendre(5); }
+  assert.ok(recus.length >= 2, `${recus.length} courbes pendant le geste`);
+  s.arreter();
   // Sans Worker, le calcul se fait sur place.
   const resultat = await new Promise((ok) => creerSimulateur({ surResultat: ok, ouvrir: () => { throw new Error("absent"); } }).demander(charger("pont-diviseur"), { repos: true }));
   assert.ok(resultat.repos.ok);
@@ -131,4 +186,9 @@ test("valeurs normalisées : plus proche, suivante, précédente, changement de 
   assert.deepEqual([serieE(1000), serieE(1050), serieE(4.8e3), serieE(9.5e-8)], [1000, 1000, 4700, 1e-7]);
   assert.deepEqual([serieE(1000, "E12", 1), serieE(1000, "E12", -1), serieE(8200, "E12", 1), serieE(1e-7, "E24", -1), serieE(5e3, "E24", 1)], [1200, 820, 10000, 9.1e-8, 5100]);
   assert.deepEqual([serieE(0), serieE(-3), serieE(NaN), serieE(1, "E7")], [null, null, null, null]);
+});
+
+test("calibres d'oscilloscope 1-2-5", () => {
+  assert.deepEqual([calibreAuto(8), calibreAuto(8.1), calibreAuto(0.003, 10), calibreAuto(40), calibreAuto(41), calibreAuto(0)], [1, 2, 5e-4, 5, 10, null]);
+  assert.deepEqual([calibreVoisin(5, 1), calibreVoisin(1, -1), calibreVoisin(2e-3, 1), calibreVoisin(1e-3, -1), calibreVoisin(3, 1)], [10, 0.5, 5e-3, 5e-4, 5]);
 });

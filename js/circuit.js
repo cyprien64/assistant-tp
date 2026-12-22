@@ -1,5 +1,5 @@
 // Simulation de circuits par analyse nodale modifiée. Fonctions pures, unités SI.
-// Temporel : méthode TR-BDF2 (ordre 2, stable), départ condensateurs déchargés et bobines sans courant.
+// Temporel : méthode TR-BDF2 (ordre 2, stable), depuis le démarrage (condensateurs déchargés, bobines sans courant) ou en régime établi.
 
 const VT = 0.025852;          // tension thermique à 300 K
 const GMIN = 1e-12;           // fuite minuscule vers la masse, évite les nœuds sans chemin continu
@@ -348,7 +348,7 @@ function signalerSaturation(sys, etats, avertissements, quand) {
   if (ids.length) avertissements.push({ code: "AOP_SATURE", message: `${ids.join(", ")} : sortie saturée ${quand}.`, composants: ids });
 }
 
-function temporelle(net, sys, sondes, { duree, pas }, avertissements) {
+function temporelle(net, sys, sondes, { duree, pas, regime = "demarrage" }, avertissements) {
   if (!(duree > 0) || !(pas > 0) || !fini(duree) || !fini(pas) || pas > duree) throw new Echec("ANALYSE", "La durée et le pas doivent être positifs, avec un pas plus petit que la durée.");
   const nb = Math.round(duree / pas);
   if (nb > POINTS_MAX) throw new Echec("ANALYSE", `Plus de ${POINTS_MAX} points : augmente le pas ou réduis la durée.`);
@@ -358,6 +358,7 @@ function temporelle(net, sys, sondes, { duree, pas }, avertissements) {
     if (pas * p.frequence > 0.0501) avertissements.push({ code: "PAS_GROSSIER", message: `Moins de 20 points par période de ${e.id} : la courbe sera anguleuse.`, composants: [e.id] });
   }
   // Fronts des carrés et sommets des triangles : le calcul s'arrête exactement dessus.
+  const coupuresJusqua = (nb, pas) => {
   const coupures = new Map();
   for (const { p } of variables) {
     if (p.forme === "sinus") continue;
@@ -368,13 +369,14 @@ function temporelle(net, sys, sondes, { duree, pas }, avertissements) {
       if (t > 1e-9 * pas) coupures.set(t, coupures.get(t) || p.forme === "carre");
     }
   }
-  const arrets = [...coupures].sort((a, b) => a[0] - b[0]);
+  return [...coupures].sort((a, b) => a[0] - b[0]);
+  };
 
-  const derouler = (sous) => {
+  /** Avance de nb pas depuis l'état (x, etats). noter(k, x) reçoit chaque point. */
+  const marcher = ({ x: x0, etats: e0 }, nb, pas, arrets, sous, noter) => {
     const solveur = new Solveur(sys), { n, G, C, dynamique } = sys;
     const gamma = 2 - Math.SQRT2, c1 = 1 / (gamma * (2 - gamma)), c0 = (1 - gamma) ** 2 * c1;
-    const sorties = sondes.map(() => new Float64Array(nb + 1));
-    let x = new Float64Array(n), etats = null, sature = false;
+    let x = x0, etats = e0, sature = false;
     const parC = (v) => { const r = new Float64Array(n); for (let i = 0; i < n; i++) if (dynamique[i]) { let s = 0; for (let j = 0; j < n; j++) s += C[i * n + j] * v[j]; r[i] = s; } return r; };
     const courantDiodes = (v, r) => { for (const d of sys.diodes) { const u = tension(v, d.a) - tension(v, d.b), i = d.Is * Math.expm1(u / d.nVt) + GMIN * u; if (d.a >= 0) r[d.a] += i; if (d.b >= 0) r[d.b] -= i; } };
     const avancer = (alpha, b, depart) => { const s = solveur.resoudre(alpha, b, depart, etats); etats = s.etats; if (etats.some((e) => e !== 0)) sature = true; return s.x; };
@@ -394,9 +396,8 @@ function temporelle(net, sys, sondes, { duree, pas }, avertissements) {
       for (let i = 0; i < n; i++) b2[i] += alpha * (c1 * cx1[i] - c0 * cx[i]);
       x = avancer(alpha, b2, x1);
     };
-    const noter = (k) => sondes.forEach((s, i) => { sorties[i][k] = tension(x, s.noeud - 1); });
     recaler(0, Math.min(pas, arrets[0]?.[0] ?? pas) / 2);
-    noter(0);
+    noter(0, x);
     let a = 0;
     for (let k = 0; k < nb; k++) {
       let t = k * pas;
@@ -409,22 +410,75 @@ function temporelle(net, sys, sondes, { duree, pas }, avertissements) {
         t = fin - but < 1e-9 * pas ? fin : but;
         if (arret) { a++; if (arret[1]) recaler(arret[0], (arret[0] + Math.min(arrets[a]?.[0] ?? Infinity, arret[0] + pas)) / 2); }
       }
-      noter(k + 1);
+      noter(k + 1, x);
     }
-    return { sorties, etats, sature };
+    return { x, etats, sature };
   };
+
+  // Régime établi : on cherche l'état de départ que l'on retrouve après une période commune (méthode de tir),
+  // au lieu d'attendre la fin du régime transitoire, qui peut durer des centaines de périodes.
+  const T = regime === "etabli" && variables.length ? periodeCommune(variables.map(({ p }) => p.frequence)) : null;
+  const actifs = sys.dynamique.flatMap((d, i) => (d ? [i] : [])), nT = T ? Math.ceil(T / pas - 1e-9) : 0;
+  const repos = { x: new Float64Array(sys.n), etats: null };
+  let depart = null, inverse = null;
+  const tirer = (sous) => {
+    const arretsT = coupuresJusqua(nT, T / nT), periode = (e) => marcher(e, nT, T / nT, arretsT, sous, () => {});
+    const ecart = (e, f) => { let m = 0, g = 1e-9; for (const i of actifs) { m = Math.max(m, Math.abs(f.x[i] - e.x[i])); g = Math.max(g, Math.abs(f.x[i])); } return m / g; };
+    let e = depart ?? periode(repos), avant = Infinity;
+    for (let tour = 0; tour < 12; tour++) {
+      const f = periode(e), d = ecart(e, f);
+      if (d < 1e-7) return f;
+      if (!inverse || d > 0.3 * avant) {                    // matrice I − ∂(état après une période)/∂(état de départ)
+        const M = new Float64Array(sys.n * sys.n);
+        for (let i = 0; i < sys.n; i++) M[i * sys.n + i] = 1;
+        const taille = Math.max(1e-3, ...actifs.map((i) => Math.abs(e.x[i])));
+        for (const j of actifs) {
+          const h = 1e-4 * taille, y = Float64Array.from(e.x);
+          y[j] += h;
+          const g = periode({ x: y, etats: e.etats });
+          for (let i = 0; i < sys.n; i++) M[i * sys.n + j] -= (g.x[i] - f.x[i]) / h;
+        }
+        inverse = factoriser(M, sys.n);
+        if (!inverse) return null;
+      }
+      avant = d;
+      const pasNewton = substituer(inverse, f.x.map((v, i) => v - e.x[i]));
+      if (!pasNewton.every((v) => fini(v) && Math.abs(v) < 1e6)) return null;
+      e = { x: e.x.map((v, i) => v + pasNewton[i]), etats: f.etats };
+    }
+    return null;
+  };
+  let etabli = T !== null && nT * (actifs.length + 1) <= 60000;
+  const arrets = coupuresJusqua(nb, pas);
+  const derouler = (sous) => {
+    if (etabli && actifs.length) {
+      try { depart = tirer(sous); } catch (e) { if (!(e instanceof Echec)) throw e; depart = null; }
+      etabli = depart !== null;
+    }
+    const sorties = sondes.map(() => new Float64Array(nb + 1));
+    return { sorties, etabli, ...marcher(depart ?? repos, nb, pas, arrets, sous, (k, x) => sondes.forEach((s, i) => { sorties[i][k] = tension(x, s.noeud - 1); })) };
+  };
+
 
   // Le pas interne est divisé par deux jusqu'à ce que la courbe ne bouge plus.
   let sous = 1, avant = derouler(1), stable = false;
   while (!stable && sous < 64 && nb * sous * 2 <= 400000) {
     sous *= 2;
     const apres = derouler(sous);
-    stable = apres.sorties.every((s, i) => identiques(avant.sorties[i], s, 1e-3));
+    stable = apres.etabli === avant.etabli && apres.sorties.every((s, i) => identiques(avant.sorties[i], s, 1e-3));
     avant = apres;
   }
   if (!stable) avertissements.push({ code: "PRECISION", message: "La courbe change encore quand le calcul s'affine : réduis le pas pour t'y fier.", composants: [] });
+  if (regime === "etabli" && variables.length && !etabli) avertissements.push({ code: "REGIME_TRANSITOIRE", message: "Le régime établi n'a pas pu être calculé : la courbe part de condensateurs déchargés et de bobines sans courant.", composants: [] });
   if (avant.sature) avertissements.push({ code: "AOP_SATURE", message: "Une sortie d'AOP a saturé pendant la simulation.", composants: sys.aops.map((o) => o.e.id) });
-  return { axe: Array.from({ length: nb + 1 }, (_, k) => k * pas), unite: "s", series: sondes.map((s, i) => ({ sondeId: s.id, nom: s.nom, valeurs: Array.from(avant.sorties[i]) })) };
+  return { axe: Array.from({ length: nb + 1 }, (_, k) => k * pas), unite: "s", etabli, series: sondes.map((s, i) => ({ sondeId: s.id, nom: s.nom, valeurs: Array.from(avant.sorties[i]) })) };
+}
+
+/** Plus petite durée contenant un nombre entier de périodes de chaque source ; null s'il en faut plus de 1000 de la plus lente. */
+function periodeCommune(f) {
+  const lente = Math.min(...f);
+  for (let k = 1; k <= 1000; k++) if (f.every((x) => { const n = x / lente * k; return Math.abs(n - Math.round(n)) < 1e-9 * n; })) return k / lente;
+  return null;
 }
 
 /** Écart toléré : une fraction de l'amplitude, ou un front décalé de moins d'un point. */
@@ -463,21 +517,43 @@ function frequentielle(net, sys, sondes, { fMin, fMax, pointsParDecade = 20 }, a
   }
   const decades = Math.log10(fMax / fMin), nb = Math.max(1, Math.ceil(decades * pointsParDecade - 1e-9));
   if (nb > 5000) throw new Echec("ANALYSE", "Trop de points : réduis le nombre de points par décade.");
-  const axe = Array.from({ length: nb + 1 }, (_, k) => (k === nb ? fMax : fMin * 10 ** (decades * k / nb)));
+  const grille = Array.from({ length: nb + 1 }, (_, k) => (k === nb ? fMax : fMin * 10 ** (decades * k / nb)));
   const b = new Float64Array(n);
   b[entrees[0].l] = 1;
-  const series = sondes.map((s) => ({ sondeId: s.id, nom: s.nom, module: [], gainDB: [], phase: [] }));
-  for (const f of axe) {
+  const calculer = (f) => {
     const x = resoudreComplexe(A, C.map((c) => c * 2 * Math.PI * f), b, n);
     if (!x) throw new Echec("PAS_DE_CONVERGENCE", "Ce montage n'a pas de solution unique à certaines fréquences.");
-    sondes.forEach((s, i) => {
+    return { f, voies: sondes.map((s) => {
       const re = tension(x, s.noeud - 1), im = s.noeud === 0 ? 0 : x[s.noeud - 1 + n], module = Math.hypot(re, im), nul = module < 1e-10;
-      let phase = nul ? null : Math.atan2(im, re) * 180 / Math.PI;
-      const avant = series[i].phase.at(-1);
-      if (phase !== null && fini(avant)) phase += 360 * Math.round((avant - phase) / 360);      // pas de saut artificiel de 360°
-      series[i].module.push(module); series[i].gainDB.push(nul ? null : 20 * Math.log10(module)); series[i].phase.push(phase);
+      return { module, gainDB: nul ? null : 20 * Math.log10(module), phase: nul ? null : Math.atan2(im, re) * 180 / Math.PI };
+    }) };
+  };
+  // Une résonance étroite passe entre les points d'une grille régulière : on coupe les intervalles tant que leur milieu s'écarte de la droite.
+  const droit = (g, m, d) => g.voies.every((v, i) => {
+    const u = m.voies[i], w = d.voies[i];
+    if ([v, u, w].some((z) => z.gainDB === null)) return true;
+    const tour = (p) => p - 360 * Math.round((p - v.phase) / 360), ep = u.phase - (v.phase + tour(w.phase)) / 2;
+    return Math.abs(u.gainDB - (v.gainDB + w.gainDB) / 2) < 0.02 && Math.abs(ep - 360 * Math.round(ep / 360)) < 1;
+  });
+  const points = [calculer(grille[0])];
+  let reste = 4000;
+  const couper = (g, d, niveau) => {
+    const m = niveau < 16 && reste > 0 ? calculer(Math.sqrt(g.f * d.f)) : null;
+    if (m) reste--;
+    if (m && !droit(g, m, d)) { couper(g, m, niveau + 1); couper(m, d, niveau + 1); } else points.push(d);
+  };
+  for (const f of grille.slice(1)) couper(points.at(-1), calculer(f), 0);
+  const axe = points.map((p) => p.f);
+  const series = sondes.map((s, i) => {
+    let avant = null;
+    const phase = points.map(({ voies }) => {
+      let p = voies[i].phase;
+      if (p !== null && avant !== null) p += 360 * Math.round((avant - p) / 360);      // pas de saut artificiel de 360°
+      avant = p;
+      return p;
     });
-  }
+    return { sondeId: s.id, nom: s.nom, module: points.map((p) => p.voies[i].module), gainDB: points.map((p) => p.voies[i].gainDB), phase };
+  });
   return { axe, unite: "Hz", entree: entrees[0].e.id, series };
 }
 
@@ -552,14 +628,17 @@ export function multimetre(montage) {
 const positifs = (montage, type, cle) => (montage.composants ?? []).filter((c) => c.type === type).map((c) => c.params?.[cle]).filter((v) => v > 0 && fini(v));
 const frequences = (montage) => (montage.composants ?? []).filter((c) => c.type === "sourceTension" && c.params?.forme !== "continue").map((c) => c.params?.frequence).filter((f) => f > 0 && fini(f));
 
-/** Durée et pas adaptés au montage : trois périodes de la source la plus lente, ou cinq constantes de temps sans source variable. */
+/**
+ * Durée, pas et régime adaptés au montage. Avec une source variable : trois périodes de la plus lente, en régime établi
+ * (moins si une autre source est bien plus rapide : il faut assez de points pour elle). Sinon : cinq constantes de temps, depuis le démarrage.
+ */
 export function reglageTemps(montage, duree = null) {
   const f = frequences(montage), R = positifs(montage, "resistance", "R"), C = positifs(montage, "condensateur", "C"), L = positifs(montage, "bobine", "L");
   const constantes = [...R.flatMap((r) => C.map((c) => r * c)), ...R.flatMap((r) => L.map((l) => l / r))];
-  const d = duree > 0 ? duree : f.length ? 3 / Math.min(...f) : constantes.length ? 5 * Math.max(...constantes) : 0.001;
+  const d = duree > 0 ? duree : f.length ? Math.min(3 / Math.min(...f), POINTS_MAX * 0.04 / Math.max(...f)) : constantes.length ? 5 * Math.max(...constantes) : 0.001;
   const propre = L.length && C.length ? 2 * Math.PI * Math.sqrt(Math.min(...L) * Math.min(...C)) : Infinity;
-  const pas = Math.min(d / 1000, f.length ? 0.02 / Math.max(...f) : Infinity, Math.max(propre / 20, d / 5000));
-  return { duree: d, pas: d / Math.min(POINTS_MAX, Math.ceil(d / pas - 1e-9)) };
+  const pas = Math.min(d / 1200, f.length ? 0.02 / Math.max(...f) : Infinity, Math.max(propre / 20, d / 5000));
+  return { duree: d, pas: d / Math.min(POINTS_MAX, 12 * Math.ceil(d / pas / 12 - 1e-9)), regime: f.length ? "etabli" : "demarrage" };
 }
 
 /** Fréquences de balayage : au moins une décade et demie de chaque côté des fréquences caractéristiques possibles du montage. */

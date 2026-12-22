@@ -100,23 +100,26 @@ Rubrique et onglet ouverts : `aria-current` ou `aria-selected`, jamais une class
 multimetre(montage) -> { ok, erreurs, avertissements, noeuds: [{ id, masse, x, y, tension }], composants: [{ id, type, tension, courant, puissance, convention }] }
 //   au repos, sans sonde. convention "recepteur" : courant de la borne 1 vers la 2 ; "generateur" (sources, AOP) : courant fourni
 analyser(montage, { repos: true, temporelle: {…}, frequentielle: {…} }) -> { repos, temporelle, frequentielle }
-reglageTemps(montage, duree?) -> { duree, pas } ; reglageBode(montage) -> { fMin, fMax, pointsParDecade }
+reglageTemps(montage, duree?) -> { duree, pas, regime: "etabli" | "demarrage" } ; reglageBode(montage) -> { fMin, fMax, pointsParDecade }
 voieDe(montage, sondeId) -> 1 | 2 | 3 | null      // sonde.voie, facultatif et enregistré ; sinon la première libre
 serieE(valeur, "E12" | "E24", sens -1 | 0 | 1) -> valeur normalisée
+//   regime, dans une analyse temporelle : "etabli" (oscilloscope) ou "demarrage" (charge d'un condensateur). simuler() rend etabli: true | false
 // simulateur.js (Worker, dernière demande gagnante)
 creerSimulateur({ surResultat }) -> { demander(montage, analyses) -> numero, arreter() }
 //   surResultat({ numero, duree, repos, temporelle, frequentielle })
 // instruments.js (pur ; null si ce n'est pas mesurable)
-mesurerSignal(axe, valeurs, { debut, fin }) -> { min, max, cac, moyenne, efficace, efficaceAC, frequence, periode, fenetre }
+mesurerSignal(axe, valeurs, { debut, fin }) -> { min, max, cac, moyenne, efficace, efficaceAC, frequence, periode, etabli, fenetre }
+//   etabli false : écrire « régime transitoire » ; frequence et dephasage valent alors null
 dephasage(axe, reference, valeurs) -> { degres, retard, frequence }      // négatif : la voie est en retard
 mesurerBode(axe, gainDB, phase) -> { gainMax, fMax, coupures: [{ f, sens: "basse" | "haute", phase }], penteBas, penteHaut, bande, qualite }
 pente(axe, gainDB, f1, f2) -> dB par décade ; lireCourbe(axe, valeurs, x, { log }) -> valeur
+calibreAuto(etendue, divisions = 8) ; calibreVoisin(calibre, sens) -> calibre 1-2-5
 // schema.js ; vue = { x, y, largeur, hauteur } en pas de grille, n'importe quel cadre
 dessinerSchema(svg, montage, { selection, erreurs, vue, vignette, mesures }) -> vue      // mesures : résultat de multimetre()
 ajusterVue(montage, ratio) ; zoomerVue(vue, facteur, x, y) ; deplacerVue(vue, dx, dy)
 actualiserValeurs(svg, montage, { mesures })      // pendant une glissière
 // graphique.js
-dessiner(svg, { …, uniteX, uniteY, zoneX, zoneY, remplir, vignette, curseurs: [{ id, x, nom }], surCurseur(id, x), surZone({ zoneX, zoneY } | null), surPoint(i) })
+dessiner(svg, { …, uniteX, uniteY, zoneX, zoneY, pasX, pasY, remplir, vignette, curseurs: [{ id, x, nom }], surCurseur(id, x), surZone({ zoneX, zoneY } | null), surPoint(i) })
 //   series: [{ nom, points, voie }]. uniteX: "s" écrit « Temps (ms) » avec les bonnes graduations. surZone(null) : double-clic, tout revoir
 actualiser(svg, options)      // pendant une glissière : axes stables. Terminer par dessiner()
 ```
