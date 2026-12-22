@@ -7,24 +7,26 @@ const refus = (analyses, erreur) => Object.fromEntries(Object.keys(analyses).fil
 /**
  * surResultat({ numero, duree, repos, temporelle, frequentielle }) : seules les analyses demandées sont présentes.
  * demander(montage, analyses) rend le numéro de la demande. Pendant un calcul, une nouvelle demande remplace celle qui attend ;
- * au-delà de « patience » ms, le calcul en cours est abandonné. Un résultat d'un autre montage n'est jamais rendu.
+ * au-delà de « patience » ms, le calcul en cours est abandonné, mais jamais deux fois de suite : des courbes arrivent donc toujours pendant un geste. Un résultat d'un autre montage n'est jamais rendu.
  */
-export function creerSimulateur({ surResultat, patience = 300, limite = 8000, ouvrir = () => new Worker(new URL("./simulateur-worker.js", import.meta.url), { type: "module" }) }) {
-  let ouvrier = null, enCours = null, attente = null, minuteur = 0, compteur = 0, sansOuvrier = false;
+export function creerSimulateur({ surResultat, patience = 1000, limite = 8000, ouvrir = () => new Worker(new URL("./simulateur-worker.js", import.meta.url), { type: "module" }) }) {
+  let ouvrier = null, enCours = null, attente = null, minuteur = 0, compteur = 0, sansOuvrier = false, vientDAbandonner = false;
 
+  const preparer = () => {
+    if (sansOuvrier || ouvrier) return;
+    try {
+      const o = ouvrier = ouvrir();
+      o.onmessage = ({ data }) => { if (data.numero === enCours?.numero) { vientDAbandonner = false; finir(data.resultat); } };
+      o.onerror = (e) => { e.preventDefault?.(); if (o !== ouvrier) return; fermer(); sansOuvrier = true; attente ??= enCours; lancer(); };   // navigateur sans module dans un Worker : calcul sur place
+    } catch { sansOuvrier = true; }
+  };
   const lancer = () => {
     clearTimeout(minuteur);
     enCours = attente;
     attente = null;
     if (!enCours) return;
     enCours.depart = performance.now();
-    if (!sansOuvrier && !ouvrier) {
-      try {
-        ouvrier = ouvrir();
-        ouvrier.onmessage = ({ data }) => { if (data.numero === enCours?.numero) finir(data.resultat); };
-        ouvrier.onerror = (e) => { e.preventDefault?.(); fermer(); sansOuvrier = true; attente ??= enCours; lancer(); };   // navigateur sans module dans un Worker : calcul sur place
-      } catch { sansOuvrier = true; }
-    }
+    preparer();
     const { numero, montage, analyses } = enCours;
     if (sansOuvrier) { minuteur = setTimeout(() => finir(analyser(montage, analyses)), 0); return; }
     ouvrier.postMessage({ numero, montage, analyses });
@@ -37,13 +39,14 @@ export function creerSimulateur({ surResultat, patience = 300, limite = 8000, ou
     if (!perime) surResultat({ numero, duree: performance.now() - depart, ...resultat });
   };
 
+  preparer();      // le Worker démarre tout de suite, avant la première demande
   return {
     demander(montage, analyses) {
       attente = { numero: ++compteur, montage: structuredClone(montage), analyses: { ...analyses } };
       if (!enCours) lancer();
-      else if (!sansOuvrier) {
+      else if (!sansOuvrier && !vientDAbandonner) {
         clearTimeout(minuteur);
-        minuteur = setTimeout(() => { fermer(); lancer(); }, Math.max(0, enCours.depart + patience - performance.now()));
+        minuteur = setTimeout(() => { vientDAbandonner = true; fermer(); lancer(); }, Math.max(0, enCours.depart + patience - performance.now()));
       }
       return compteur;
     },
