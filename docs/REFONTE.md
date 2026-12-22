@@ -61,6 +61,25 @@ Guide court avec captures, une visite de trois étapes à la première ouverture
 ### Modèles de TP
 Loi d'Ohm, caractéristique de diode, filtre RC et RL, RLC, charge d'un condensateur, montages à AOP, pendule, chute libre, focale d'une lentille, étalonnage. Un modèle prépare colonnes, unités, formules, axes et ajustement. **Il ne contient aucune mesure ni valeur théorique inventée.**
 
+## Exigences tirées de l'essai étudiant (Audit, 22/12)
+
+**TP**
+- **Tab ne perd jamais une mesure** : Tab passe d'une case de saisie à la suivante, saute les boutons, et crée une ligne à la fin. Fini quand dix couples tapés avec Tab seul arrivent à leur place.
+- **Coller remplit à partir de la case choisie**, comme dans un tableur, en une seule étape annulable. Dans un TP neuf, l'import se fait sans demander de remplacer.
+- Tout s'annule : ligne ou colonne supprimée, collage, exclusion.
+- À la création, le curseur est déjà dans la première case.
+- Le titre de colonne se voit comme un bouton. Le symbole est proposé d'après le nom (Intensité → I), sans écraser un choix de l'utilisateur.
+- Incertitude : commencer par « Avec quoi as-tu mesuré ? » (multimètre, règle, chronomètre, mesures répétées, autre). Les nombres viennent de l'étudiant ou de sa notice.
+- Pas d'unité absurde comme « 1/A » : écrire « unité de y à renseigner ».
+- iPhone : la bulle d'un point reste affichée ; l'aperçu et les exports du compte rendu sont accessibles tout de suite.
+- Dupliquer un TP, trier par x, insérer une ligne au milieu, statistiques d'une série répétée utilisables comme incertitude.
+
+**Labo**
+- Glisser un composant depuis la palette ; tirer un fil depuis une borne sans choisir d'outil ; R ou double-clic pour tourner ; dupliquer. Un ampli inverseur demande 32 touchers en v1 : viser moins de 15.
+- Durée et pas de calcul choisis automatiquement, réglables dans « Avancé ».
+- Sondes nommées à la pose, avec une proposition selon leur place (Ue, Us).
+- Image du schéma et de la courbe à enregistrer ; dupliquer un montage.
+
 ## Lots et partage
 
 | Lot | Technique | Expérience utilisateur | Graphisme |
