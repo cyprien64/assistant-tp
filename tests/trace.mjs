@@ -1,19 +1,25 @@
 // Zoom, curseurs, mise à jour en direct et vues du schéma : node tests/trace.mjs [chromium webkit]. CAPTURE=dossier garde des images.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { limiter, playwright, servir } from "./serveur.mjs";
 
 const { adresse, serveur } = await servir();
 const proche = (a, b, tol, quoi) => assert.ok(Math.abs(a - b) <= tol, `${quoi} : ${a} au lieu de ${b}`);
+
+// Page vide à l'adresse du site, avec ses seules feuilles de style : app.js ne s'exécute pas pendant l'essai.
+const styles = (await readFile(new URL("../index.html", import.meta.url), "utf8")).match(/<link rel="stylesheet"[^>]*>/g).join("");
+const PAGE = `<!doctype html><html lang="fr"><meta charset="utf-8">${styles}<body><div style="width:900px;height:420px"><svg id="g" style="width:100%;height:100%;display:block"></svg></div><div style="display:flex"><svg id="s" style="width:560px;height:260px"></svg><svg id="v1" style="width:160px"></svg><svg id="v2" style="width:160px"></svg></div></body></html>`;
 
 async function essai(nom) {
   const navigateur = await playwright[nom].launch(), page = await navigateur.newPage({ viewport: { width: 1000, height: 700 } });
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
   try {
+    await page.route(adresse, (route) => route.fulfill({ contentType: "text/html", body: PAGE }));
     await page.goto(adresse);
+    assert.equal(await page.locator("script").count(), 0, "page sans app.js");
     await page.evaluate(async () => {
       const G = await import("./js/graphique.js"), S = await import("./js/schema.js"), C = await import("./js/circuit.js");
-      document.body.innerHTML = '<div style="width:900px;height:420px"><svg id="g" style="width:100%;height:100%;display:block"></svg></div><div style="display:flex"><svg id="s" style="width:560px;height:260px"></svg><svg id="v1" style="width:160px"></svg><svg id="v2" style="width:160px"></svg></div>';
       const g = document.querySelector("#g"), montage = structuredClone(C.MONTAGES.find((m) => m.id === "rc-passe-bas").montage);
       const T = (globalThis.T = { zones: [], points: [], x: null, zone: {}, curseurs: [{ id: "A", x: 0.0005 }, { id: "B", x: 0.002 }] });
       const options = () => {
