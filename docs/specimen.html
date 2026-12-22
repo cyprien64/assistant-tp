@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="sombre">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Échantillon de style, Assistant de TP</title>
+<link rel="stylesheet" href="../css/style.css">
+<!-- Échantillon : montre le style de la v2 avec de vrais montages et de vrais calculs. Le placement ci-dessous ne sert qu'ici, celui du site est dans la structure des écrans.
+     Adresses : #labo, #accueil, #elements ; ajouter ?theme=clair pour le thème clair. -->
+<style>
+  body { overflow: hidden; }
+  body > main { padding: 0; }
+  .rail { position: fixed; z-index: 10; display: flex; flex-direction: column; gap: 6px; } .rail-fin { margin-top: auto; }
+  .barre-bas { position: fixed; z-index: 10; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding-bottom: var(--bas); }
+  .plan { position: fixed; inset: 0; }
+  .plan > .plan-dessin { position: absolute; inset: 0; }
+  .plan > .panneau, .plan > .flottant { position: absolute; }
+  .p-titre { top: 12px; left: 112px; width: 360px; }
+  .p-palette { top: 80px; left: 112px; bottom: 12px; width: 190px; }
+  .p-choisi { left: 316px; bottom: 12px; width: min(400px, calc(100vw - 316px - 480px)); }
+  .p-instruments { top: 12px; right: 12px; bottom: 12px; width: 440px; }
+  .zoom { top: 12px; right: 466px; display: flex; flex-direction: column; border-radius: 16px; }
+  .page { position: fixed; inset: 0; overflow: auto; padding: 28px 28px 40px 124px; }
+  .page > * { max-width: 1200px; margin-inline: auto; }
+  .page h1 { font-size: 34px; } .page h2 { margin-top: 30px; }
+  .tuiles { grid-template-columns: repeat(3, 1fr); }
+  .reprendre { position: relative; display: grid; grid-template-columns: 1fr 1.25fr; min-height: 250px; margin: 18px auto 12px; overflow: hidden; border-radius: 26px; box-shadow: var(--ombre); }
+  .reprendre > div { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6px; padding: 26px; }
+  .reprendre p { margin: 0 0 12px; color: var(--plan-encre-2); } .reprendre h2 { margin: 0; font-size: 28px; }
+  .reprendre svg:not(.bouton svg) { width: 100%; height: 100%; max-height: 290px; }
+  .bouton svg { width: 20px; height: 20px; }
+  .grille-elements { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .grille-elements .panneau { padding: 16px; gap: 12px; }
+  .icones { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; } .icones div { display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--encre-2); text-align: center; overflow-wrap: anywhere; } .icones svg { width: 26px; height: 26px; color: var(--encre); } .icones .large svg { width: 58px; height: 36px; }
+  .feuille-poignee { width: 100%; height: 26px; flex: none; }
+  @media (min-width: 900px) { .barre-bas, .feuille-poignee { display: none; } }
+  @media (max-width: 899px) {
+    .rail, .p-choisi, .zoom { display: none; }
+    .p-titre { top: calc(8px + var(--haut)); left: 8px; right: 8px; width: auto; }
+    .p-palette { top: calc(72px + var(--haut)); left: 8px; right: 8px; bottom: auto; width: auto; border: 0; background: none; box-shadow: none; }
+    .p-palette .panneau-tete { display: none; } .p-palette .panneau-corps { padding: 0; }
+    .palette-touches { display: flex; overflow-x: auto; scrollbar-width: none; } .touche { flex: none; background: var(--surface); }
+    .p-instruments { left: 0; right: 0; top: 47%; bottom: calc(65px + var(--bas)); width: auto; }
+    .page { padding: calc(20px + var(--haut)) 16px 100px; } .page h1 { font-size: 30px; }
+    .tuiles { grid-template-columns: 1fr 1fr; } .tuile-principale { grid-column: 1 / -1; min-height: 124px; }
+    .reprendre { grid-template-columns: 1fr; } .reprendre > div { padding: 18px 20px 20px; } .reprendre > svg { order: -1; height: 190px !important; }
+    .galerie { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<main id="scene"></main>
+<script type="module">
+import { MONTAGES, simuler, ecrireValeur } from "../js/circuit.js";
+import { dessinerSchema, cadrer, PAS } from "../js/schema.js";
+import { dessiner } from "../js/graphique.js";
+import { MODELES } from "../js/calcul.js";
+
+const vue = location.hash.slice(1) || "labo";
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") === "clair" ? "clair" : "sombre";
+const scene = document.getElementById("scene");
+const ic = (id, feuille = "interface") => `<svg aria-hidden="true"><use href="../icons/${feuille}.svg#${id}"/></svg>`;
+const icone = (id, nom, plus = "") => `<button type="button" class="bouton-icone" aria-label="${nom}" ${plus}>${ic(id)}</button>`;
+const rubrique = vue === "accueil" ? "accueil" : "labo";
+const nav = [["accueil", "Accueil"], ["tp", "Mes TP"], ["labo", "Labo"], ["outils", "Outils"], ["aide", "Aide"]]
+  .map(([id, nom]) => `<a class="rail-item" href="#${id}" data-rubrique="${id}" ${id === rubrique ? 'aria-current="page"' : ""}>${ic(id)}<span>${nom}</span></a>`).join("");
+document.body.insertAdjacentHTML("afterbegin", `<nav class="rail" aria-label="Rubriques">${nav}<button type="button" class="rail-item rail-fin" id="theme">${ic("theme-auto")}<span>Thème</span></button></nav><nav class="barre-bas" aria-label="Rubriques">${nav}</nav>`);
+document.getElementById("theme").onclick = () => { const d = document.documentElement.dataset; d.theme = d.theme === "clair" ? "sombre" : "clair"; };
+
+const copie = (id) => structuredClone(MONTAGES.find((m) => m.id === id));
+const nombre = (x, n = 3) => Number(x.toPrecision(n)).toLocaleString("fr-FR", { maximumFractionDigits: 6 }).replace("-", "−");
+const chiffre = (nom, valeur, unite, voie = "") => `<div class="chiffre ${voie}"><span class="chiffre-nom">${nom}</span><span class="chiffre-valeur">${valeur}</span><span class="chiffre-unite">${unite}</span></div>`;
+
+if (vue === "labo") {
+  const { titre, montage } = copie("rc-passe-bas");
+  montage.analyse = { type: "temporelle", duree: 0.003, pas: 0.000005 };
+  const palette = [["resistance", "Résistance"], ["condensateur", "Condens."], ["bobine", "Bobine"], ["sourceTension-sinus", "Tension"], ["sourceCourant", "Courant"], ["diode", "Diode"], ["aop", "AOP"], ["masse", "Masse"], ["potentiometre", "Potentio."], ["interrupteur", "Inter."], ["zener", "Zener"], ["del", "DEL"], ["npn", "NPN"], ["pnp", "PNP"]];
+  scene.innerHTML = `<section class="plan"><svg class="plan-dessin"></svg>
+    <header class="panneau p-titre"><div class="panneau-tete"><h1>${titre}</h1>${icone("outil-annuler", "Annuler").replace("interface", "composants")}${icone("outil-retablir", "Rétablir", "disabled").replace("interface", "composants")}${icone("plus-options", "Autres actions")}</div></header>
+    <aside class="panneau p-palette"><div class="panneau-tete"><h2>Composants</h2>${icone("replier", "Replier")}</div><div class="panneau-corps"><div class="palette-touches">${palette.map(([id, nom]) => `<button type="button" class="touche">${ic(id, "composants")}${nom}</button>`).join("")}</div></div></aside>
+    <section class="panneau p-choisi"><div class="panneau-tete"><h2>R1, résistance</h2>${icone("outil-tourner", "Tourner").replace("interface", "composants")}${icone("outil-supprimer", "Effacer").replace("interface", "composants")}</div><div class="panneau-corps">
+      <label class="glissiere">Valeur<output class="chiffre" data-de="R"></output><input type="range" data-param="R" min="2" max="4" step="0.01"></label>
+      <div class="puces">${[470, 1000, 2200, 4700].map((r) => `<button type="button" class="puce" data-r="${r}">${ecrireValeur(r, "Ω")}</button>`).join("")}</div></div></section>
+    <div class="panneau flottant zoom">${icone("plus", "Zoomer")}${icone("moins", "Dézoomer")}${icone("recentrer", "Recentrer")}</div>
+    <section class="panneau feuille p-instruments" data-hauteur="mi"><button type="button" class="feuille-poignee" aria-label="Changer la hauteur du panneau"></button>
+      <div class="onglets" role="tablist">${[["oscilloscope", "Oscillo"], ["bode", "Bode"], ["multimetre", "Multimètre"], ["mesures", "Mesures"]].map(([id, nom], k) => `<button type="button" role="tab" class="onglet" aria-selected="${!k}">${ic(id)}${nom}</button>`).join("")}</div>
+      <div class="panneau-corps"><div class="instrument"><svg viewBox="0 0 400 240" role="img" aria-label="Oscilloscope"></svg><div class="instrument-reglages"><span class="voie-1">500 mV</span><span class="voie-2">500 mV</span><span>300 µs/div</span></div></div>
+      <div class="chiffres"></div><div class="commandes" style="margin-top:14px"></div></div></section></section>`;
+  const plan = scene.querySelector(".plan"), svg = plan.querySelector(".plan-dessin"), ecran = scene.querySelector(".instrument svg");
+  const R = montage.composants.find((c) => c.id === "R1"), C = montage.composants.find((c) => c.id === "C1"), V = montage.composants.find((c) => c.id === "V1");
+  const reglages = { R: [() => R.params.R, (v) => { R.params.R = v; }, "Ω", 2, 4, "Résistance R1"], C: [() => C.params.C, (v) => { C.params.C = v; }, "F", -8, -6, "Condensateur C1"], f: [() => V.params.frequence, (v) => { V.params.frequence = v; }, "Hz", 2, 4, "Fréquence V1"] };
+  scene.querySelector(".commandes").innerHTML = ["R", "C", "f"].map((p) => `<label class="glissiere">${reglages[p][5]}<output class="chiffre" data-de="${p}"></output><input type="range" data-param="${p}" min="${reglages[p][3]}" max="${reglages[p][4]}" step="0.01"></label>`).join("");
+
+  function placer() {
+    const tel = innerWidth < 900, W = innerWidth, H = innerHeight, v = cadrer(montage);
+    const libre = tel ? { x: 0, y: 152, l: W, h: H * 0.47 - 160 } : { x: 310, y: 10, l: W - 310 - 460, h: H - 200 };
+    const xs = [3, 17], ys = [2, 15], k = Math.min(libre.l / (xs[1] - xs[0]) / PAS, libre.h / (ys[1] - ys[0]) / PAS, 1.6);
+    const ox = libre.x + libre.l / 2 - (v.x * PAS + 10 * PAS) * k, oy = libre.y + libre.h / 2 - (v.y * PAS + 8.5 * PAS) * k;
+    svg.setAttribute("viewBox", `${-ox / k + 0} ${-oy / k} ${W / k} ${H / k}`);
+    plan.style.setProperty("--pas", `${PAS * k}px`); plan.style.setProperty("--ox", `${ox}px`); plan.style.setProperty("--oy", `${oy}px`);
+  }
+  function tracer() {
+    dessinerSchema(svg, montage, { selection: "R1" }); placer();
+    const r = simuler(montage), X = (t) => (t / 0.003) * 400, Y = (u) => 120 - u * 60;
+    let h = "";
+    for (let x = 0; x <= 400; x += 40) h += `<path class="g-grille" d="M${x} 0V240"/>`;
+    for (let y = 0; y <= 240; y += 30) h += `<path class="g-grille" d="M0 ${y}H400"/>`;
+    h += `<path class="g-axe" d="M0 120H400M200 0V240"/>`;
+    r.series.forEach((s, n) => { h += `<path class="g-courbe" style="stroke:var(--voie-${n + 1})" d="M${r.axe.map((t, i) => (i % 3 ? "" : `${X(t).toFixed(1)} ${Y(s.valeurs[i]).toFixed(1)}`)).filter(Boolean).join("L")}"/>`; });
+    ecran.innerHTML = h;
+    const fin = (s) => s.valeurs.slice(-Math.min(s.valeurs.length, Math.ceil(1 / V.params.frequence / 5e-6)));
+    const cc = r.series.map((s) => Math.max(...fin(s)) - Math.min(...fin(s))), fc = 1 / (2 * Math.PI * R.params.R * C.params.C);
+    scene.querySelector(".chiffres").innerHTML = chiffre("Ue crête à crête", nombre(cc[0]), "V", "voie-1") + chiffre("Us crête à crête", nombre(cc[1]), "V", "voie-2") + chiffre("Coupure fc", nombre(fc >= 1000 ? fc / 1000 : fc), fc >= 1000 ? "kHz" : "Hz") + chiffre("Gain", nombre(20 * Math.log10(cc[1] / cc[0])), "dB");
+    for (const [p, [lire, , unite, min, max]] of Object.entries(reglages)) {
+      scene.querySelectorAll(`[data-de="${p}"]`).forEach((o) => { o.textContent = ecrireValeur(Number(lire().toPrecision(3)), unite); });
+      scene.querySelectorAll(`[data-param="${p}"]`).forEach((i) => { i.value = Math.log10(lire()); i.style.setProperty("--p", ((Math.log10(lire()) - min) / (max - min)) * 100); });
+    }
+    scene.querySelectorAll("[data-r]").forEach((b) => b.setAttribute("aria-pressed", String(Math.abs(R.params.R / b.dataset.r - 1) < 0.01)));
+  }
+  scene.addEventListener("input", (ev) => { reglages[ev.target.dataset.param][1](10 ** ev.target.value); tracer(); });
+  scene.addEventListener("click", (ev) => { const b = ev.target.closest("[data-r]"); if (b) { R.params.R = Number(b.dataset.r); tracer(); } });
+  addEventListener("resize", placer);
+  tracer();
+} else if (vue === "accueil") {
+  const galerie = ["rc-passe-bas", "rlc-serie", "aop-inverseur", "aop-integrateur", "pont-diviseur", "aop-comparateur"];
+  const courbes = [["Charge d'un condensateur", "chargeRC"], ["Loi d'Ohm", "proportionnel"], ["Filtre passe-bas", "passeBas1"], ["Chute libre", "parabole"]];
+  scene.innerHTML = `<div class="page"><h1>Bonjour</h1>
+    <section class="plan reprendre"><div><p>Dernier montage</p><h2>RLC série</h2><p>Réponse à un signal carré, 500 Hz</p><a class="bouton bouton-principal" href="#labo">${ic("lecture")}Reprendre</a></div><svg data-montage="rlc-serie"></svg></section>
+    <div class="tuiles"><a class="tuile tuile-principale" href="#tp">${ic("tp")}<strong>Exploiter mes mesures</strong><span>Tableau, courbe et compte rendu</span></a>
+      <a class="tuile" href="#labo">${ic("labo")}<strong>Simuler un montage</strong><span>Le schéma et ses courbes en direct</span></a>
+      <a class="tuile" href="#outils">${ic("outils")}<strong>Outils rapides</strong><span>Code couleur, diviseur, filtre, dB</span></a></div>
+    <h2>Montages prêts</h2><ul class="galerie">${galerie.map((id) => `<li><button type="button" class="vignette"><svg data-montage="${id}"></svg><span>${MONTAGES.find((m) => m.id === id).titre}</span></button></li>`).join("")}</ul>
+    <h2>Modèles de TP</h2><ul class="galerie">${courbes.map(([nom, m]) => `<li><button type="button" class="vignette vignette-courbe"><svg viewBox="0 0 160 100" data-modele="${m}"></svg><span>${nom}</span></button></li>`).join("")}</ul></div>`;
+  for (const s of scene.querySelectorAll("[data-montage]")) {
+    dessinerSchema(s, copie(s.dataset.montage).montage);
+    const b = [...s.children].slice(1).map((g) => g.getBBox()).filter((q) => q.width);      // cadre serré sur le dessin
+    const x = Math.min(...b.map((q) => q.x)), y = Math.min(...b.map((q) => q.y)), X = Math.max(...b.map((q) => q.x + q.width)), Y = Math.max(...b.map((q) => q.y + q.height));
+    s.setAttribute("viewBox", `${x - 14} ${y - 14} ${X - x + 28} ${Y - y + 28}`);
+  }
+  const formes = { chargeRC: (t) => 1 - Math.exp(-4.5 * t), proportionnel: (t) => t, passeBas1: (t) => 1 / Math.hypot(1, (10 ** (3 * t - 1.6))), parabole: (t) => t * t };
+  for (const s of scene.querySelectorAll("[data-modele]")) s.innerHTML = `<path class="g-axe" d="M14 8V88H152"/><path class="g-courbe" style="stroke-width:3.5" d="M${Array.from({ length: 41 }, (_, k) => `${14 + k * 3.3} ${88 - 72 * formes[s.dataset.modele](k / 40)}`).join("L")}"/>`;
+} else {
+  const symboles = async (f) => [...new DOMParser().parseFromString(await (await fetch(`../icons/${f}.svg`)).text(), "image/svg+xml").querySelectorAll("symbol")].map((s) => s.id);
+  const [a, b] = await Promise.all(["interface", "composants"].map(symboles));
+  scene.innerHTML = `<div class="page"><h1>Éléments</h1><div class="grille-elements">
+    <section class="panneau"><h3>Actions</h3><div class="puces"><button class="bouton bouton-principal">Nouveau TP</button><button class="bouton">Ouvrir un fichier</button><button class="bouton bouton-danger">Supprimer</button><button class="bouton" disabled>Indisponible</button></div>
+      <div class="segment"><button aria-pressed="true">Sombre</button><button aria-pressed="false">Clair</button><button aria-pressed="false">Auto</button></div>
+      <div class="puces"><button class="puce voie-1" aria-pressed="true">Ue</button><button class="puce voie-2" aria-pressed="true">Us</button><button class="puce voie-3" aria-pressed="false">Uc</button></div></section>
+    <section class="panneau"><h3>Champs</h3><label class="champ">Nom du montage<input value="Filtre RC"></label><label class="champ">Fréquence<input value="12x" aria-invalid="true"></label><label class="champ">Modèle<select><option>Passe-bas du 1er ordre</option></select></label></section>
+    <section class="panneau"><h3>Résultats</h3><div class="chiffres"><div class="chiffre"><span class="chiffre-nom">Coupure fc</span><span class="chiffre-valeur">1,54</span><span class="chiffre-unite">kHz</span><span class="chiffre-incertitude">± 0,02 kHz</span></div>${chiffre("Us", "0,71", "V", "voie-2")}</div><div class="instrument"><svg id="demo"></svg></div></section>
+    <section class="panneau"><h3>Messages</h3><p class="message">Exemple fictif : ces valeurs sont inventées.</p><p class="message message-attention">La sonde Us est posée dans le vide.</p><p class="message message-erreur">Il manque une masse. Pose-en une sur le fil du bas.</p><div class="notification">${ic("valide")}Montage enregistré</div><div class="bulle-aide">L'incertitude-type est la dispersion attendue autour de la valeur mesurée.</div></section></div>
+    <h2>Icônes</h2><div class="icones">${a.map((i) => `<div>${ic(i)}${i}</div>`).join("")}</div><h2>Composants</h2><div class="icones">${b.map((i) => `<div class="${i.startsWith("outil") || i === "sonde" ? "" : "large"}">${ic(i, "composants")}${i}</div>`).join("")}</div></div>`;
+  const f = MODELES.affine.f, p = [0.9, 0.4];
+  dessiner(document.getElementById("demo"), { points: [1, 2, 3, 5].map((x, i) => ({ x, y: f(x, p) + [0.1, -0.15, 0.1, 0.05][i], uy: 0.3, i })).concat({ x: 4, y: 5.4, uy: 0.3, i: 4 }), suspects: [{ i: 4 }], exclus: [{ x: 6, y: 4, i: 5 }], ajustement: { ok: true, modele: "affine", parametres: p.map((valeur) => ({ valeur })) }, titreX: "x (exemple)", titreY: "y" });
+}
+addEventListener("hashchange", () => location.reload());
+</script>
+</body>
+</html>
