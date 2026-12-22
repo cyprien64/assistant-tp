@@ -160,15 +160,18 @@ export function valider(o) {
   exiger(new Set(colonnes.map((c) => c.id)).size === colonnes.length, "colonnes en double");
   const lignes = liste(o.lignes, 50000, "ligne").map((l) => { exiger(Array.isArray(l), "ligne"); return colonnes.map((_, j) => nombre(l[j])); });
   const g = objet(o.graphique) ? o.graphique : {};
+  const lireGraphique = (q) => ({ x: cle(q.x), y: cle(q.y), modele: texte(q.modele, 40), logX: q.logX === true, logY: q.logY === true });
   const tp = {
     version: 1, genre: "tp", id, titre: texte(o.titre, 300), date: /^\d{4}-\d\d-\d\d$/.test(o.date) ? o.date : "",
     objectif: texte(o.objectif), materiel: texte(o.materiel), protocole: texte(o.protocole), analyse: texte(o.analyse), conclusion: texte(o.conclusion),
     colonnes, lignes,
     exclus: liste(o.exclus, 50000, "exclus").filter((e) => Number.isInteger(e.ligne) && e.ligne >= 0 && e.ligne < lignes.length).map((e) => ({ ligne: e.ligne, raison: texte(e.raison, 500) })),
-    graphique: { x: cle(g.x), y: cle(g.y), modele: texte(g.modele, 40), logX: g.logX === true, logY: g.logY === true },
+    graphique: lireGraphique(g),
+    ...(Array.isArray(o.graphiques) && o.graphiques.length ? { graphiques: liste(o.graphiques, 20, "graphiques").map((q, k) => ({ id: cle(q?.id) ?? `g${k + 1}`, titre: texte(q?.titre, 200), ...lireGraphique(objet(q) ? q : {}) })) } : {}),
     theorie: liste(o.theorie, 50, "théorie").map((t) => ({ parametre: texte(t.parametre, 40), valeur: nombre(t.valeur), u: nombre(t.u), unite: texte(t.unite, 40),
       ...Object.fromEntries(["modele", "x", "y"].filter((k) => cle(t[k])).map((k) => [k, cle(t[k])])) })),
   };
   if (o.fictif === true) tp.fictif = true;
+  if (o.simule === true) tp.simule = true;
   return tp;
 }

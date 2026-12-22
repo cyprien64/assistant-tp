@@ -123,6 +123,23 @@ dessiner(svg, { …, uniteX, uniteY, zoneX, zoneY, pasX, pasY, remplir, vignette
 //   series: [{ nom, points, voie }]. uniteX: "s" écrit « Temps (ms) » avec les bonnes graduations. surZone(null) : double-clic, tout revoir
 actualiser(svg, options)      // pendant une glissière : axes stables. Terminer par dessiner()
 ```
+```js
+// tp.js (pur : rend un nouveau TP, ne modifie jamais celui reçu)
+insererLigne(tp, rang) ; supprimerLigne(tp, rang) ; supprimerColonne(tp, idCol) ; trier(tp, idCol, sens 1 | -1) -> tp      // les exclusions suivent leur ligne
+coller(tp, ligne, colonne, texte) -> { ok, code: null | "TROP_LARGE" | "ILLISIBLE", erreur, tp, entetes, ignorees, avertissements }
+dupliquer(doc) -> doc ; graphiquesDe(tp) -> [{ id, titre, x, y, modele, logX, logY }] ; proposerSymbole(nom, symbolesPris) -> "I"
+creerHistorique(tp) -> { noter(tp, cle), annuler(), retablir(), peutAnnuler, peutRetablir }      // même cle en moins d'une seconde : un seul pas
+versTP(simulation, montage, { lignes, date }) -> tp      // simule: true, « valeurs simulées »
+// modeles-tp.js
+MODELES_TP -> [{ id, titre, domaine, rappel, colonnes, graphiques }] ; creerDepuisModele(id, { date }) -> tp
+// calcul.js
+comparerModeles(points, { uniteY }) -> [{ modele, ok, erreur, resultat, aicc, ecart, proche }]      // du meilleur au moins bon ; proche : les points ne départagent pas
+// rapport.js
+resultats = { tableau, graphiques: [{ titre, svg, ajustement, suspects, comparaisons, unites, masques }], images: [{ legende, svg | src }] }      // l'ancienne forme marche toujours
+versWord(tp, resultats, { graphiques: [Blob | null], images: [Blob | null] })      // PNG ou JPEG
+```
+Un TP a maintenant `graphiques: [...]` en plus de `graphique` (v1), et `simule: true` s'il vient du Labo.
+
 Classes ajoutées : `.s-mesure` (tension ou courant écrit sur le schéma), `.g-curseur` (groupe, focalisable) avec `.g-curseur-trait`, `.g-curseur-poignee` et un `text`, `.g-lecture` (rond posé sur chaque courbe, avec sa `.voie-n`).
 
 ## Définition de « fini » pour chaque lot

@@ -66,7 +66,8 @@ function lireEntete(texte) {
   return { nom: t.slice(0, 60), unite: "" };
 }
 
-export function lireTexte(texte) {
+/** garderVides : une ligne vide au milieu du tableau reste une ligne vide (collage dans une case), au lieu d'être retirée. */
+export function lireTexte(texte, { garderVides = false } = {}) {
   const refus = (erreur) => ({ ok: false, erreur, entetes: [], lignes: [], avertissements: [] });
   let t = String(texte ?? "").replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
   if (/\u0000/.test(t)) return refus("Ce fichier n'est pas un tableau en texte. Exporte-le en CSV.");
@@ -76,7 +77,7 @@ export function lireTexte(texte) {
   if (!nonVides.length) return refus("Le texte est vide.");
   if (nonVides.length > LIGNES_MAX) return refus(`Le tableau dépasse ${LIGNES_MAX} lignes.`);
   const sep = impose ? impose[1] : choisirSeparateur(nonVides.slice(0, 200));
-  const brutes = (sep === " " ? decouperEspaces(t) : decouperCSV(t, sep)).filter((l) => l.some((c) => c !== ""));
+  const brutes = (sep === " " ? decouperEspaces(t) : decouperCSV(t, sep)).filter((l, i, tout) => l.some((c) => c !== "") || (garderVides && tout.slice(0, i).some((x) => x.some((c) => c !== "")) && tout.slice(i).some((x) => x.some((c) => c !== ""))));
 
   const estDonnee = (l) => { const pleins = l.filter((c) => c !== ""); return pleins.filter((c) => lireNombre(c)).length >= Math.max(1, pleins.length / 2); };
   const debut = brutes.findIndex(estDonnee);
@@ -136,7 +137,7 @@ export function lireTexte(texte) {
     return lu.v;
   }));
   if (largeur === 1 && sep === " " && corps.some((l) => /,/.test(l[0]))) avertissements.push("Une seule colonne trouvée : la virgule a été lue comme une décimale.");
-  const courtes = corps.filter((l) => l.length < largeur).length;
+  const courtes = corps.filter((l) => l.length < largeur && l.some((c) => c !== "")).length;
   if (courtes) avertissements.push(`${courtes} ligne${courtes > 1 ? "s" : ""} avec moins de colonnes que les autres : vérifie l'alignement.`);
   avertissements.push(...problemes.slice(0, 8));
   if (problemes.length > 8) avertissements.push(`Et ${problemes.length - 8} autres cases laissées vides.`);
