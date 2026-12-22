@@ -13,6 +13,8 @@ Site statique (JS sans framework, modules ES, aucune étape de build) qui aide u
 - Jamais de `eval` ni de `new Function`. Tout texte saisi ou importé est affiché avec `textContent` ou échappé.
 - Économie : lectures ciblées avec `grep`, petites PR, pas de sous-agents.
 
+**Refonte en cours : lis `docs/REFONTE.md` en entier. En cas de différence avec ce fichier, c'est lui qui compte. Les PR visent la branche `refonte`.**
+
 ## Première version (v1)
 
 Ordre de livraison : l'Assistant d'abord (utilisable seul), puis le Labo.
