@@ -111,7 +111,16 @@ mesurerSignal(axe, valeurs, { debut, fin }) -> { min, max, cac, moyenne, efficac
 dephasage(axe, reference, valeurs) -> { degres, retard, frequence }      // négatif : la voie est en retard
 mesurerBode(axe, gainDB, phase) -> { gainMax, fMax, coupures: [{ f, sens: "basse" | "haute", phase }], penteBas, penteHaut, bande, qualite }
 pente(axe, gainDB, f1, f2) -> dB par décade ; lireCourbe(axe, valeurs, x, { log }) -> valeur
+// schema.js ; vue = { x, y, largeur, hauteur } en pas de grille, n'importe quel cadre
+dessinerSchema(svg, montage, { selection, erreurs, vue, vignette, mesures }) -> vue      // mesures : résultat de multimetre()
+ajusterVue(montage, ratio) ; zoomerVue(vue, facteur, x, y) ; deplacerVue(vue, dx, dy)
+actualiserValeurs(svg, montage, { mesures })      // pendant une glissière
+// graphique.js
+dessiner(svg, { …, uniteX, uniteY, zoneX, zoneY, remplir, vignette, curseurs: [{ id, x, nom }], surCurseur(id, x), surZone({ zoneX, zoneY } | null), surPoint(i) })
+//   series: [{ nom, points, voie }]. uniteX: "s" écrit « Temps (ms) » avec les bonnes graduations. surZone(null) : double-clic, tout revoir
+actualiser(svg, options)      // pendant une glissière : axes stables. Terminer par dessiner()
 ```
+Classes ajoutées : `.s-mesure` (tension ou courant écrit sur le schéma), `.g-curseur` (groupe, focalisable) avec `.g-curseur-trait`, `.g-curseur-poignee` et un `text`, `.g-lecture` (rond posé sur chaque courbe, avec sa `.voie-n`).
 
 ## Définition de « fini » pour chaque lot
 1. **Parcours réels joués à la main**, en partant de zéro et sans l'exemple : par exemple construire un pont diviseur, saisir dix mesures, sortir un compte rendu. Mac 1440 × 900 et iPhone 390 × 844.
