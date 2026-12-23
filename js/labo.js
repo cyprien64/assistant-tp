@@ -303,7 +303,7 @@ function voyager(depuis, vers) {
   if (!depuis.length) return;
   vers.push(instantane());
   Object.assign(montage, JSON.parse(depuis.pop()));
-  selection = null;
+  if (!composant(selection) && !sondeDe(selection)) selection = null;
   change();
 }
 
@@ -322,6 +322,7 @@ const sondeDe = (id) => montage.sondes.find((s) => s.id === id);
 
 /** Déplace ou tourne un composant ; les fils et les sondes posés sur ses bornes le suivent. */
 function transformer(c, nouveau) {
+  couperAuxPoints(c);
   const avant = bornesDe(c);
   const autres = montage.composants.filter((x) => x !== c).flatMap(bornesDe);
   Object.assign(c, nouveau);
@@ -344,7 +345,7 @@ function tournerChoix() {
   if (!c) return;
   memoriser();
   transformer(c, { rotation: ((c.rotation || 0) + 90) % 360 });
-  redresser();
+  redresser(c);
   change();
 }
 
@@ -419,34 +420,84 @@ function poserSonde(p, choisir = true) {
   change();
 }
 
-/** Trajet en angle droit. Des deux coudes possibles, garde celui qui touche le moins d'autres bornes ou fils. */
-export function trajet(a, b, bornes = [], fils = [], sansContact = false) {
-  const segments = (coude) => [[a, coude], [coude, b]].filter(([p, q]) => p.x !== q.x || p.y !== q.y).map(([p, q]) => ({ x1: p.x, y1: p.y, x2: q.x, y2: q.y }));
-  const extremite = (p) => (p.x === a.x && p.y === a.y) || (p.x === b.x && p.y === b.y);
-  const bouts = [...bornes, ...fils.flatMap((f) => [{ x: f.x1, y: f.y1 }, { x: f.x2, y: f.y2 }])].filter((p) => !extremite(p));
-  const contacts = (coude) => bouts.filter((p) => segments(coude).some((s) => surFil(s, p.x, p.y))).length
-    + (extremite(coude) ? 0 : fils.filter((f) => surFil(f, coude.x, coude.y)).length);
-  const choix = [{ x: b.x, y: a.y }, { x: a.x, y: b.y }];
-  const n = choix.map(contacts), k = n[1] < n[0] ? 1 : 0;
-  return sansContact && n[k] ? null : segments(choix[k]);
+/** Points de grille occupés par un composant, bornes comprises : un fil ne doit pas passer dessus. */
+function emprise(c) {
+  const b = bornesDe(c), xs = b.map((p) => p.x), ys = b.map((p) => p.y), l = [];
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x++) for (let y = Math.min(...ys); y <= Math.max(...ys); y++) l.push({ x, y });
+  return l;
 }
 
-/** Après un déplacement, remet les fils obliques à angle droit, sauf si cela créerait un contact non voulu. */
-function redresser() {
-  const bornes = montage.composants.flatMap(bornesDe);
-  montage.fils = montage.fils.flatMap((f, k) => {
-    if (f.x1 === f.x2 || f.y1 === f.y2) return [f];
-    const autres = montage.fils.filter((_, n) => n !== k);
-    return trajet({ x: f.x1, y: f.y1 }, { x: f.x2, y: f.y2 }, bornes, autres, true) ?? [f];
+/** Trajet en angle droit, le plus court parmi ceux qui touchent le moins d'autres bornes, composants ou fils. */
+export function trajet(a, b, bornes = [], fils = [], sansContact = false) {
+  const extremite = (p) => (p.x === a.x && p.y === a.y) || (p.x === b.x && p.y === b.y);
+  const bouts = [...bornes, ...fils.flatMap((f) => [{ x: f.x1, y: f.y1 }, { x: f.x2, y: f.y2 }])].filter((p) => !extremite(p));
+  const essai = (...coudes) => {
+    const l = [a, ...coudes, b], segments = [];
+    for (let k = 1; k < l.length; k++) if (l[k].x !== l[k - 1].x || l[k].y !== l[k - 1].y) segments.push({ x1: l[k - 1].x, y1: l[k - 1].y, x2: l[k].x, y2: l[k].y });
+    const contacts = bouts.filter((p) => segments.some((s) => surFil(s, p.x, p.y))).length
+      + coudes.filter((p) => !extremite(p) && fils.some((f) => surFil(f, p.x, p.y))).length;
+    const longueur = segments.reduce((n, s) => n + Math.abs(s.x2 - s.x1) + Math.abs(s.y2 - s.y1), 0);
+    return { segments, contacts, prix: contacts * 1000 + longueur + segments.length / 10 };
+  };
+  const essais = [essai({ x: b.x, y: a.y }), essai({ x: a.x, y: b.y })];   // un seul coude d'abord
+  if (essais.every((e) => e.contacts)) {   // sinon deux coudes, au besoin en contournant de 3 pas au plus
+    for (let x = Math.min(a.x, b.x) - 3; x <= Math.max(a.x, b.x) + 3; x++) essais.push(essai({ x, y: a.y }, { x, y: b.y }));
+    for (let y = Math.min(a.y, b.y) - 3; y <= Math.max(a.y, b.y) + 3; y++) essais.push(essai({ x: a.x, y }, { x: b.x, y }));
+  }
+  const mieux = essais.reduce((m, e) => (e.prix < m.prix ? e : m));
+  return sansContact && mieux.contacts ? null : mieux.segments;
+}
+
+const memePoint = (p, q) => p.x === q.x && p.y === q.y;
+const boutsDe = (f) => [{ x: f.x1, y: f.y1 }, { x: f.x2, y: f.y2 }];
+
+/** Coupe les fils accrochés à un composant là où une sonde, une borne ou un autre fil les touche : ces points restent en place. */
+function couperAuxPoints(c) {
+  const siennes = bornesDe(c);
+  const points = [...montage.sondes, ...montage.composants.filter((o) => o !== c).flatMap(bornesDe), ...montage.fils.flatMap(boutsDe)];
+  montage.fils = montage.fils.flatMap((f) => {
+    const [a, b] = boutsDe(f);
+    if (!siennes.some((p) => memePoint(p, a) || memePoint(p, b))) return [f];
+    const d = (p) => Math.abs(p.x - a.x) + Math.abs(p.y - a.y);
+    const l = [a, ...points.filter((p) => surFil(f, p.x, p.y) && !memePoint(p, a) && !memePoint(p, b)).sort((p, q) => d(p) - d(q)), b];
+    return l.slice(1).map((p, k) => ({ x1: l[k].x, y1: l[k].y, x2: p.x, y2: p.y })).filter((s) => s.x1 !== s.x2 || s.y1 !== s.y2);
   });
+}
+
+/** Retrace à angle droit les liaisons du composant déplacé, de sa borne jusqu'à la prochaine borne, sonde ou jonction. */
+function redresser(c) {
+  if (!c) return;
+  const fixes = [...montage.sondes, ...montage.composants.flatMap(bornesDe)], liaisons = [];
+  let fils = montage.fils;
+  for (const borne of bornesDe(c)) {
+    for (;;) {
+      const chemin = [];
+      let bout = borne;
+      for (;;) {
+        const suivants = fils.filter((f) => !chemin.includes(f) && boutsDe(f).some((p) => memePoint(p, bout)));
+        if (chemin.length && (suivants.length !== 1 || fixes.some((p) => memePoint(p, bout)) || fils.some((f) => !chemin.includes(f) && f !== suivants[0] && surFil(f, bout.x, bout.y)))) break;
+        if (!suivants.length) break;
+        const [p, q] = boutsDe(suivants[0]);
+        chemin.push(suivants[0]);
+        bout = memePoint(p, bout) ? q : p;
+      }
+      if (!chemin.length) break;
+      fils = fils.filter((f) => !chemin.includes(f));
+      if (!memePoint(borne, bout)) liaisons.push({ a: bout, b: borne, chemin });
+    }
+  }
+  const obstacles = montage.composants.flatMap(emprise);
+  for (const { a, b, chemin } of liaisons) fils = [...fils, ...(trajet(a, b, obstacles, fils, true) ?? chemin)];
+  montage.fils = fils;
 }
 console.assert(trajet({ x: 0, y: 0 }, { x: 4, y: 0 }).length === 1, "trajet droit");
 console.assert(trajet({ x: 0, y: 0 }, { x: 4, y: 3 }, [{ x: 2, y: 0 }])[0].x2 === 0, "trajet qui évite une borne");
+console.assert(trajet({ x: 0, y: 0 }, { x: 4, y: 0 }, [{ x: 2, y: 0 }]).length === 3, "trajet qui contourne");
 
 function relier(a, b) {
   if (a.x === b.x && a.y === b.y) return false;
   memoriser();
-  montage.fils.push(...trajet(a, b, montage.composants.flatMap(bornesDe), montage.fils));
+  montage.fils.push(...trajet(a, b, montage.composants.flatMap(emprise), montage.fils));
   departFil = null;
   change();
   return true;
@@ -547,7 +598,7 @@ svg.addEventListener("pointermove", (ev) => {
 function montrerFil(p) {
   tracerSchema();
   const but = accrocher(p), d = geste.depart;
-  const trace = trajet(d, but, montage.composants.flatMap(bornesDe), montage.fils).map((s) => `M${s.x1 * PAS} ${s.y1 * PAS}L${s.x2 * PAS} ${s.y2 * PAS}`).join("");
+  const trace = trajet(d, but, montage.composants.flatMap(emprise), montage.fils).map((s) => `M${s.x1 * PAS} ${s.y1 * PAS}L${s.x2 * PAS} ${s.y2 * PAS}`).join("");
   const poserForme = (nom, attributs) => { const e = document.createElementNS(NS, nom); for (const [k, v] of Object.entries(attributs)) e.setAttribute(k, v); svg.append(e); };
   if (trace) poserForme("path", { class: "s-fil s-selection", d: trace });
   for (const q of [d, but]) poserForme("circle", { class: "s-noeud s-selection", cx: q.x * PAS, cy: q.y * PAS, r: 7 });
@@ -560,7 +611,7 @@ function finirGeste(ev) {
   if (ev.type === "pointercancel") { abandonnerGeste(); return; }
   const g = geste, p = versGrille(ev);
   geste = null;
-  if (g.type === "objet" && g.bouge) { memoriser(g.etat); redresser(); change(); return; }
+  if (g.type === "objet" && g.bouge) { memoriser(g.etat); redresser(composant(g.id)); change(); return; }
   if (g.type === "fil") {
     if (g.bouge && relier(g.depart, accrocher(p))) return;
     if (g.garde) { if (!departFil) departFil = g.depart; else if (!relier(departFil, accrocher(p))) departFil = null; rafraichir(); return; }
@@ -612,7 +663,7 @@ document.addEventListener("keydown", (ev) => {
     ev.preventDefault();
     memoriser();
     const but = { x: objet.x + pas[0], y: objet.y + pas[1] };
-    if (objet.type) transformer(objet, but); else Object.assign(objet, but);
+    if (objet.type) { transformer(objet, but); redresser(objet); } else Object.assign(objet, but);
     change();
   } else if (touche === "r") tournerChoix();
   else if (touche === "d") dupliquerChoix();
@@ -773,8 +824,10 @@ function reglage(id, [cle, nom, unite, g], court = false) {
 
 // ---------- Simulation en direct ----------
 
+let attente = 0;   // certains montages à diodes demandent plus d'une seconde
 const simulateur = creerSimulateur({
   surResultat: (r) => {
+    clearTimeout(attente); $("labo-calcul").hidden = true;
     resultat = r;
     const actif = r[analyseActive()];
     // Les erreurs du montage sont communes à toutes les analyses : une seule fois chacune.
@@ -799,6 +852,8 @@ const simulationDe = (grandeur) => resultat[grandeur === "tension" ? "temporelle
 
 function simuler() {
   const { duree, pas, regime, fMin, fMax, pointsParDecade } = montage.analyse, type = analyseActive();
+  clearTimeout(attente);
+  attente = setTimeout(() => { $("labo-calcul").hidden = false; }, 250);
   simulateur.demander(montage, { repos: true, temporelle: type === "temporelle" ? { duree, pas, regime } : null, frequentielle: type === "frequentielle" ? { fMin, fMax, pointsParDecade } : null });
 }
 
@@ -812,6 +867,9 @@ function reglerAuto() {
 // ---------- Instruments ----------
 
 /** 4,7 kΩ -> un grand nombre et une petite unité. Ce qui n'est pas mesurable est écrit en toutes lettres. */
+/** Un nombre court avec son unité ; les préfixes (m, µ, k) seulement là où ils ont un sens. */
+const mettreEnForme = (x, n, unite) => (unite === "dB" || unite === "°" ? `${ecrireNombre(x, n)} ${unite}` : ecrireValeur(Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(n)), unite));
+
 function chiffre(nom, x, unite, voie = null, transitoire = false) {
   const classe = voie ? `chiffre voie-${voie}` : "chiffre", titre = el("span", { classe: "chiffre-nom" }, nom);
   if (!Number.isFinite(x)) return el("div", { classe }, titre, el("span", { classe: "chiffre-absent" }, transitoire ? L.transitoire : L.nonMesurable));
@@ -1091,7 +1149,7 @@ function pointsMesures() {
   const exclus = new Set(tp.exclus.map((e) => e.ligne));
   const points = valeurs.map((l, i) => ({ x: l[jx], y: l[jy], ux: u[i][jx], uy: u[i][jy], i }))
     .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && !exclus.has(p.i));
-  return { points, grandeur: m.grandeur, sondeId: m.sonde, unite: { tension: "V", gainDB: "dB", phase: "°" }[m.grandeur] };
+  return { points, grandeur: m.grandeur, sondeId: m.sonde, uniteX: m.grandeur === "tension" ? "s" : "Hz", unite: { tension: "V", gainDB: "dB", phase: "°" }[m.grandeur] };
 }
 
 function afficherEcarts(c) {
@@ -1102,11 +1160,11 @@ function afficherEcarts(c) {
   const max = 100;
   $("labo-ecarts").replaceChildren(...[
     horsDomaine,
-    el("p", {}, `${L.rms} : ${ecrireNombre(r.rms, 3)} ${c.unite}`),
+    el("p", {}, `${L.rms} : ${mettreEnForme(r.rms, 3, c.unite)}`),
     el("div", { classe: "tableau", tabindex: "0", role: "region", "aria-label": L.entetesEcarts[4] }, el("table", {},
       el("thead", {}, el("tr", {}, L.entetesEcarts.map((t) => el("th", { scope: "col" }, t)))),
       el("tbody", {}, r.ecarts.slice(0, max).map((e) => el("tr", {}, el("th", { scope: "row" }, String(e.i + 1)),
-        [[e.x, 4], [e.mesure, 4], [e.simule, 4], [e.ecart, 2]].map(([v, n]) => el("td", {}, ecrireNombre(v, n))),
+        [[e.x, 4, c.uniteX], [e.mesure, 4, c.unite], [e.simule, 4, c.unite], [e.ecart, 2, c.unite]].map(([v, n, u]) => el("td", {}, mettreEnForme(v, n, u))),
         el("td", {}, e.normalise === null ? T.inconnu : ecrireNombre(e.normalise, 2))))))),
     r.ecarts.length > max ? el("p", { classe: "aide" }, L.resteAfficher(max)) : null,
     el("p", { classe: "aide" }, L.ecartAide),

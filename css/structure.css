@@ -62,7 +62,9 @@ body { padding: var(--sur) env(safe-area-inset-right, 0px) calc(var(--barre-bas)
 #labo-messages { display: grid; gap: 8px; }
 #labo-messages:not(:empty) { margin-bottom: 10px; }
 #labo .labo-vue { display: none; }
-#instrument-repos :is(th, td) { padding-inline: 8px; }
+#instrument-mesures:not([hidden]) { display: flex; flex-direction: column; }
+#ecran-comparaison { order: -1; margin-bottom: 10px; }
+:is(#instrument-repos, #labo-ecarts) :is(th, td) { padding-inline: 8px; }
 #labo .reglages { z-index: 15; top: 68px; left: 8px; right: 8px; max-height: 48%; }
 #labo:has(.reglages:not([hidden])) .palette { visibility: hidden; }
 #labo .reglages .panneau-tete { gap: 0; min-height: 48px; padding-block: 2px 0; }
